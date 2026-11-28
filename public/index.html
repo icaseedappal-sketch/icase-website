@@ -898,17 +898,27 @@
           </div>
         </div>
 
-        <!-- Doorstep Pickup Address + Live GPS -->
+        <!-- Doorstep Pickup Address + Live GPS & Pin on Map -->
         <div>
           <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
             <label for="repair-address" class="text-xs font-extrabold uppercase tracking-wide text-slate-600">Doorstep Pickup Address *</label>
-            <button id="btn-repair-gps" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-icase-blueLight hover:bg-blue-100 text-icase-blue text-xs font-bold transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"/></svg>
-              <span>Use GPS / Detect Current Location</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btn-repair-gps" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-icase-blueLight hover:bg-blue-100 disabled:opacity-60 text-icase-blue text-xs font-bold transition">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"/></svg>
+                <span id="btn-repair-gps-label">Detect Current Location</span>
+              </button>
+              <button id="btn-repair-pin" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-icase-navy text-xs font-bold transition">
+                <span>📌</span>
+                <span>Pin on Map</span>
+              </button>
+            </div>
           </div>
           <div id="repair-gps-status" class="hidden text-xs font-semibold mb-1.5"></div>
-          <textarea id="repair-address" rows="2" required placeholder="House / Flat No., Street, Landmark, City, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-icase-blue focus:outline-none text-sm font-medium"></textarea>
+          <textarea id="repair-address" rows="2" required placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-icase-blue focus:outline-none text-sm font-medium"></textarea>
+          <div id="repair-coords-chip" class="hidden mt-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11.5px] font-bold text-icase-navy">
+            <span id="repair-coords-text"></span>
+            <button id="btn-repair-adjust-pin" type="button" class="text-icase-blue font-extrabold hover:underline shrink-0">Adjust Pin</button>
+          </div>
         </div>
 
         <!-- Manual Detailed Problem Description Box -->
@@ -1193,6 +1203,49 @@
           </button>
         </div>
         <pre id="export-code-pre" class="bg-slate-950 text-slate-100 rounded-2xl p-4 text-[11px] leading-relaxed font-mono max-h-[50vh] overflow-auto whitespace-pre-wrap break-all"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== INTERACTIVE MAP PIN PICKER MODAL ==================== -->
+  <div id="location-pin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl">
+      <div class="bg-icase-navy text-white px-5 py-4 flex items-center justify-between shrink-0">
+        <strong class="text-sm sm:text-base font-extrabold">📌 Pin Exact Location on Map</strong>
+        <button id="pin-modal-close" type="button" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">✕</button>
+      </div>
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button id="pin-modal-gps-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-icase-blueLight hover:bg-blue-100 disabled:opacity-60 text-icase-blue text-xs font-bold transition">
+            <span>📍</span>
+            <span id="pin-modal-gps-label">Center on My GPS</span>
+          </button>
+          <span id="pin-modal-coords" class="text-xs font-extrabold text-icase-navy">Coordinates: 10.78520, 76.00840</span>
+        </div>
+
+        <div id="pin-map-viewport" class="relative w-full h-64 rounded-2xl overflow-hidden border border-slate-300 bg-slate-100 select-none cursor-grab" style="touch-action: none;">
+          <div id="pin-map-tiles" class="absolute inset-0 pointer-events-none"></div>
+          <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full pointer-events-none drop-shadow-md">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="#E50914" stroke="#FFFFFF" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/>
+            </svg>
+          </div>
+          <div class="absolute right-2.5 top-2.5 flex flex-col gap-1.5">
+            <button id="pin-zoom-in" type="button" aria-label="Zoom In" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-icase-navy font-black text-base flex items-center justify-center shadow-sm hover:bg-slate-50">+</button>
+            <button id="pin-zoom-out" type="button" aria-label="Zoom Out" class="w-8 h-8 rounded-lg bg-white border border-slate-300 text-icase-navy font-black text-base flex items-center justify-center shadow-sm hover:bg-slate-50">−</button>
+          </div>
+          <div class="absolute left-2 bottom-2 px-2 py-0.5 rounded bg-white/90 text-[10px] font-bold text-slate-600 pointer-events-none">
+            Drag or tap to move pin • © OpenStreetMap
+          </div>
+        </div>
+
+        <div id="pin-modal-presets" class="flex flex-wrap gap-1.5"></div>
+        <div id="pin-modal-status" class="hidden text-xs font-bold"></div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button id="pin-modal-cancel" type="button" class="px-4 py-2 rounded-xl border border-slate-300 text-icase-navy text-xs sm:text-sm font-bold hover:bg-slate-50">Cancel</button>
+          <button id="pin-modal-confirm" type="button" class="px-4 py-2 rounded-xl bg-icase-navy hover:bg-icase-dark disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition">Confirm Pin Location</button>
+        </div>
       </div>
     </div>
   </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Plus,
@@ -8,12 +8,14 @@ import {
   CheckCircle,
   MessageCircle,
   Search,
-  Navigation
+  Navigation,
+  MapPin
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { formatINR, normalizePhoneToE164 } from '../data/constants';
-import { detectCurrentLocation } from '../data/locationHelper';
+import { detectCurrentLocation, formatCoordinates } from '../data/locationHelper';
+import LocationPinModal from './LocationPinModal';
 
 export default function CartDrawer({
   isOpen,
@@ -39,11 +41,17 @@ export default function CartDrawer({
   const [placedOrder, setPlacedOrder] = useState(null);
   const [detectingGps, setDetectingGps] = useState(false);
   const [gpsMessage, setGpsMessage] = useState('');
+  const [gpsIsError, setGpsIsError] = useState(false);
+  const [pinnedCoords, setPinnedCoords] = useState(null);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const addressEditedRef = useRef(false);
 
   useEffect(() => {
     if (profile.name && !customerName) setCustomerName(profile.name);
     if (profile.phone && !customerPhone) setCustomerPhone(profile.phone);
-    if (profile.address && !deliveryAddress) setDeliveryAddress(profile.address);
+    if (profile.address && !deliveryAddress && !addressEditedRef.current) {
+      setDeliveryAddress(profile.address);
+    }
   }, [profile]);
 
   if (!isOpen) return null;
@@ -363,41 +371,111 @@ export default function CartDrawer({
                   }}
                 >
                   <label style={{ margin: 0 }}>Delivery Address</label>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ background: '#EAF2FF', color: '#0066CC', fontWeight: 700 }}
-                    disabled={detectingGps}
-                    onClick={async () => {
-                      setDetectingGps(true);
-                      setGpsMessage('Detecting live GPS location...');
-                      try {
-                        const res = await detectCurrentLocation();
-                        setDeliveryAddress(res.formattedAddress);
-                        setGpsMessage('Location detected via GPS.');
-                      } catch (err) {
-                        setGpsMessage(err.message || 'Could not detect GPS location.');
-                      } finally {
-                        setDetectingGps(false);
-                      }
-                    }}
-                  >
-                    <Navigation size={13} />
-                    {detectingGps ? 'Detecting...' : 'Use GPS / Detect Current Location'}
-                  </button>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ background: '#EAF2FF', color: '#0066CC', fontWeight: 700 }}
+                      disabled={detectingGps}
+                      onClick={async () => {
+                        setDetectingGps(true);
+                        setGpsIsError(false);
+                        setGpsMessage('Detecting location...');
+                        try {
+                          const res = await detectCurrentLocation();
+                          const coordsText =
+                            res.coordsText || formatCoordinates(res.latitude, res.longitude);
+                          addressEditedRef.current = false;
+                          setPinnedCoords({
+                            latitude: res.latitude,
+                            longitude: res.longitude,
+                            coordsText
+                          });
+                          setDeliveryAddress(res.formattedAddress);
+                          setGpsMessage(
+                            res.isGeocoded
+                              ? `Location detected (${coordsText}).`
+                              : `Coordinates captured (${coordsText}). Add house/landmark below.`
+                          );
+                        } catch (err) {
+                          setGpsIsError(true);
+                          setGpsMessage(err.message || 'Could not detect GPS location.');
+                        } finally {
+                          setDetectingGps(false);
+                        }
+                      }}
+                    >
+                      <Navigation size={13} />
+                      {detectingGps ? 'Detecting location...' : 'Detect Current Location'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      style={{ fontWeight: 700 }}
+                      disabled={detectingGps}
+                      onClick={() => setPinModalOpen(true)}
+                    >
+                      <MapPin size={13} />
+                      Pin on Map
+                    </button>
+                  </div>
                 </div>
                 {gpsMessage && (
-                  <div style={{ fontSize: 12, color: '#0066CC', marginBottom: 6, fontWeight: 600 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: gpsIsError ? '#E50914' : detectingGps ? '#0066CC' : '#10B981',
+                      marginBottom: 6,
+                      fontWeight: 600
+                    }}
+                  >
                     {gpsMessage}
                   </div>
                 )}
                 <textarea
                   className="input"
                   rows={2}
-                  placeholder="House / Flat No., Street, Landmark, City, PIN"
+                  placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN"
                   value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  onChange={(e) => {
+                    addressEditedRef.current = true;
+                    setDeliveryAddress(e.target.value);
+                  }}
                 />
+                {pinnedCoords && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      color: '#0A1128',
+                      background: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 8,
+                      padding: '4px 9px'
+                    }}
+                  >
+                    <span>📍 Coordinates: {pinnedCoords.coordsText}</span>
+                    <button
+                      type="button"
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        color: '#0066CC',
+                        fontWeight: 800,
+                        fontSize: 11.5,
+                        cursor: 'pointer'
+                      }}
+                      onClick={() => setPinModalOpen(true)}
+                    >
+                      Adjust Pin
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Delivery Speed */}
@@ -516,6 +594,30 @@ export default function CartDrawer({
           </div>
         )}
       </aside>
+
+      <LocationPinModal
+        isOpen={pinModalOpen}
+        initialLatitude={pinnedCoords?.latitude}
+        initialLongitude={pinnedCoords?.longitude}
+        onClose={() => setPinModalOpen(false)}
+        onConfirm={(res) => {
+          const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+          addressEditedRef.current = false;
+          setPinnedCoords({
+            latitude: res.latitude,
+            longitude: res.longitude,
+            coordsText
+          });
+          setDeliveryAddress(res.formattedAddress);
+          setGpsIsError(false);
+          setGpsMessage(
+            res.isGeocoded
+              ? `Pinned location confirmed (${coordsText}).`
+              : `Pinned coordinates confirmed (${coordsText}). Add house/landmark below.`
+          );
+          setPinModalOpen(false);
+        }}
+      />
     </div>
   );
 }

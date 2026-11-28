@@ -61,7 +61,7 @@ fun GpsDetectLocationButton(
         scope.launch {
             isDetecting = true
             isError = false
-            statusText = "Fetching live GPS coordinates..."
+            statusText = "Detecting location..."
             when (val result = LocationHelper.detectCurrentLocation(context)) {
                 is LocationDetectResult.Success -> {
                     onAddressDetected(result.location.formattedAddress)
@@ -127,7 +127,7 @@ fun GpsDetectLocationButton(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Detecting Current Location...",
+                    text = "Detecting location...",
                     color = iCaseBlue,
                     fontSize = spec.sp(13),
                     fontWeight = FontWeight.Bold,

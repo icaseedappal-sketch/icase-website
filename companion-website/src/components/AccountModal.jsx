@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   CheckCircle,
@@ -50,8 +50,16 @@ export default function AccountModal({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const hasEditedRef = useRef(false);
 
   useEffect(() => {
+    if (isOpen) {
+      hasEditedRef.current = false;
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (hasEditedRef.current) return;
     setName(profile.name || '');
     setPhone(profile.phone || '');
     setWhatsapp(profile.whatsapp || '');
@@ -243,11 +251,12 @@ export default function AccountModal({
                       onClick={async () => {
                         setDetectingGps(true);
                         setErrorMsg('');
-                        setStatusMsg('Detecting live GPS location...');
+                        setStatusMsg('Detecting location...');
                         try {
                           const res = await detectCurrentLocation();
+                          hasEditedRef.current = true;
                           setAddress(res.formattedAddress);
-                          setStatusMsg('Live location detected via GPS.');
+                          setStatusMsg(`Location detected (${res.coordsText || 'GPS'}).`);
                         } catch (err) {
                           setStatusMsg('');
                           setErrorMsg(err.message || 'Could not detect GPS location.');
@@ -257,15 +266,18 @@ export default function AccountModal({
                       }}
                     >
                       <Navigation size={13} />
-                      {detectingGps ? 'Detecting...' : 'Use GPS / Detect Current Location'}
+                      {detectingGps ? 'Detecting location...' : 'Use GPS / Detect Current Location'}
                     </button>
                   </div>
                   <textarea
                     className="input"
                     rows={2}
-                    placeholder="House / Flat No., Street, Landmark, City, PIN"
+                    placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN"
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={(e) => {
+                      hasEditedRef.current = true;
+                      setAddress(e.target.value);
+                    }}
                   />
                 </div>
 

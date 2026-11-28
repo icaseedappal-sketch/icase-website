@@ -8,8 +8,10 @@ import {
   COMPLAINT_OPTIONS,
   DEFAULT_CAMERA_LENS_PRICE,
   DEFAULT_GLASS_TYPE_PRICES,
+  DEFAULT_PIN_CENTER,
   DEFAULT_SETTINGS,
   DELETED_PRODUCTS_KEY,
+  EDAPPAL_PIN_PRESETS,
   INITIAL_PRODUCTS,
   MAJOR_DEVICE_BRANDS,
   ORDER_STATUSES,
@@ -38,6 +40,7 @@ import {
   createDefaultScreenGuardConfig,
   detectCurrentLocation,
   escapeHtml,
+  formatCoordinates,
   formatINR,
   formatTimestamp,
   generateDefaultCodeExport,
@@ -85,6 +88,7 @@ import {
   resolvePouchSelectedColor,
   resolveTemperedGlassImageUrl,
   resolveTemperedGlassPrice,
+  reverseGeocodeCoordinates,
   searchCameraLensCatalog,
   searchDeviceCatalog,
   searchPouchCatalog,
@@ -261,14 +265,25 @@ const state = {
   cartPlacedOrder: null,
   cartError: '',
   cartBusy: false,
+  cartGpsBusy: false,
   cartGpsMsg: '',
+  cartGpsIsError: false,
+  cartPinnedCoords: null,
+  cartDraftName: null,
+  cartDraftPhone: null,
+  cartDraftAddress: null,
 
   // Account modal
   accountOpen: false,
   accountTab: 'PROFILE', // PROFILE | ORDERS | REPAIRS | WISHLIST
   accountBusy: false,
+  accountGpsBusy: false,
   accountStatus: '',
   accountError: '',
+  accountDraftName: null,
+  accountDraftPhone: null,
+  accountDraftWhatsapp: null,
+  accountDraftAddress: null,
 
   // Repair booking form
   repairBrand: '',
@@ -276,6 +291,8 @@ const state = {
   repairSearch: '',
   repairDropdownOpen: false,
   repairComplaints: [],
+  repairAddressEdited: false,
+  repairPinnedCoords: null,
   bookedRepair: null,
 
   // Tracking
@@ -1944,6 +1961,140 @@ function closeVideoModal() {
   modal?.classList.add('hidden');
 }
 
+// ==================== INTERACTIVE MAP PIN PICKER ====================
+const PIN_TILE_SIZE = 256;
+
+function latLonToTileXY(lat, lon, zoom) {
+  const n = Math.pow(2, zoom);
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, Number(lat)));
+  const latRad = (clampedLat * Math.PI) / 180;
+  const x = ((Number(lon) + 180) / 360) * n;
+  const y = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  return { x, y };
+}
+
+function tileXYToLatLon(x, y, zoom) {
+  const n = Math.pow(2, zoom);
+  const lon = (x / n) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n)));
+  const lat = (latRad * 180) / Math.PI;
+  return {
+    latitude: Number(Math.max(-85, Math.min(85, lat)).toFixed(6)),
+    longitude: Number(Math.max(-180, Math.min(180, lon)).toFixed(6))
+  };
+}
+
+let activePinModal = null;
+
+function renderPinModalMap() {
+  if (!activePinModal) return;
+  const { pinLat, pinLon, zoom, detecting, confirming, statusMsg, statusErr } = activePinModal;
+
+  const coordsEl = document.getElementById('pin-modal-coords');
+  if (coordsEl) {
+    coordsEl.textContent = `Coordinates: ${formatCoordinates(pinLat, pinLon)}`;
+  }
+
+  const gpsBtn = document.getElementById('pin-modal-gps-btn');
+  const gpsLabel = document.getElementById('pin-modal-gps-label');
+  const confirmBtn = document.getElementById('pin-modal-confirm');
+  if (gpsBtn) gpsBtn.disabled = detecting || confirming;
+  if (gpsLabel) gpsLabel.textContent = detecting ? 'Detecting location...' : 'Center on My GPS';
+  if (confirmBtn) {
+    confirmBtn.disabled = detecting || confirming;
+    confirmBtn.textContent = confirming ? 'Confirming location...' : 'Confirm Pin Location';
+  }
+
+  const statusEl = document.getElementById('pin-modal-status');
+  if (statusEl) {
+    if (statusErr) {
+      statusEl.className = 'text-xs font-bold text-icase-red';
+      statusEl.textContent = statusErr;
+    } else if (statusMsg) {
+      statusEl.className = 'text-xs font-bold text-icase-blue';
+      statusEl.textContent = statusMsg;
+    } else {
+      statusEl.className = 'hidden text-xs font-bold';
+      statusEl.textContent = '';
+    }
+  }
+
+  const tilesEl = document.getElementById('pin-map-tiles');
+  if (!tilesEl) return;
+  const { x: cx, y: cy } = latLonToTileXY(pinLat, pinLon, zoom);
+  const n = Math.pow(2, zoom);
+  const baseX = Math.floor(cx);
+  const baseY = Math.floor(cy);
+  const fracX = (cx - baseX) * PIN_TILE_SIZE;
+  const fracY = (cy - baseY) * PIN_TILE_SIZE;
+  const imgs = [];
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const ty = baseY + dy;
+      if (ty < 0 || ty >= n) continue;
+      const tx = (((baseX + dx) % n) + n) % n;
+      const offsetX = dx * PIN_TILE_SIZE - fracX;
+      const offsetY = dy * PIN_TILE_SIZE - fracY;
+      imgs.push(
+        `<img src="https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png" alt="" draggable="false" style="position:absolute;left:calc(50% + ${offsetX}px);top:calc(50% + ${offsetY}px);width:${PIN_TILE_SIZE}px;height:${PIN_TILE_SIZE}px;max-width:none;pointer-events:none;" />`
+      );
+    }
+  }
+  tilesEl.innerHTML = imgs.join('');
+}
+
+function closeLocationPinModal() {
+  activePinModal = null;
+  document.getElementById('location-pin-modal')?.classList.add('hidden');
+}
+
+function openLocationPinModal({ initialLat, initialLon, onConfirm } = {}) {
+  const modal = document.getElementById('location-pin-modal');
+  if (!modal) return;
+
+  const startLat = Number.isFinite(Number(initialLat))
+    ? Number(initialLat)
+    : DEFAULT_PIN_CENTER.latitude;
+  const startLon = Number.isFinite(Number(initialLon))
+    ? Number(initialLon)
+    : DEFAULT_PIN_CENTER.longitude;
+
+  activePinModal = {
+    pinLat: startLat,
+    pinLon: startLon,
+    zoom: 16,
+    detecting: false,
+    confirming: false,
+    statusMsg: '',
+    statusErr: '',
+    drag: null,
+    onConfirm: typeof onConfirm === 'function' ? onConfirm : null
+  };
+
+  const presetsEl = document.getElementById('pin-modal-presets');
+  if (presetsEl) {
+    presetsEl.innerHTML = EDAPPAL_PIN_PRESETS.map(
+      (preset, idx) =>
+        `<button type="button" data-pin-preset="${idx}" class="px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:border-icase-navy text-[11px] font-bold text-icase-navy transition">${escapeHtml(preset.label)}</button>`
+    ).join('');
+    presetsEl.querySelectorAll('[data-pin-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!activePinModal || activePinModal.detecting || activePinModal.confirming) return;
+        const p = EDAPPAL_PIN_PRESETS[Number(btn.dataset.pinPreset)];
+        if (!p) return;
+        activePinModal.pinLat = p.latitude;
+        activePinModal.pinLon = p.longitude;
+        activePinModal.statusErr = '';
+        activePinModal.statusMsg = `Pin moved to ${p.label}. Drag to fine-tune, then confirm.`;
+        renderPinModalMap();
+      });
+    });
+  }
+
+  renderPinModalMap();
+  modal.classList.remove('hidden');
+}
+
 // ==================== VERIFIED CUSTOMER REVIEWS ====================
 function renderPublicReviewsSections() {
   // Defensive strict privacy guard: ONLY approved PRODUCT reviews may ever appear publicly
@@ -2690,6 +2841,12 @@ function openCartDrawer() {
 function closeCartDrawer() {
   state.cartOpen = false;
   state.cartPlacedOrder = null;
+  state.cartGpsMsg = '';
+  state.cartGpsIsError = false;
+  state.cartDraftName = null;
+  state.cartDraftPhone = null;
+  state.cartDraftAddress = null;
+  state.cartPinnedCoords = null;
   document.getElementById('cart-drawer-overlay')?.classList.add('hidden');
 }
 
@@ -2828,21 +2985,34 @@ function renderCartDrawer() {
     <form id="cart-checkout-form" class="space-y-3.5 pt-2 border-t border-slate-200">
       <div>
         <label class="block text-xs font-extrabold uppercase text-slate-600 mb-1">Full Name *</label>
-        <input id="checkout-name" type="text" required value="${escapeHtml(state.profile.name || '')}" placeholder="Customer Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none" />
+        <input id="checkout-name" type="text" required value="${escapeHtml(state.cartDraftName !== null ? state.cartDraftName : state.profile.name || '')}" placeholder="Customer Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none" />
       </div>
       <div>
         <label class="block text-xs font-extrabold uppercase text-slate-600 mb-1">Mobile Number *</label>
-        <input id="checkout-phone" type="tel" required value="${escapeHtml(state.profile.phone || '')}" placeholder="10-digit mobile or +91" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none" />
+        <input id="checkout-phone" type="tel" required value="${escapeHtml(state.cartDraftPhone !== null ? state.cartDraftPhone : state.profile.phone || '')}" placeholder="10-digit mobile or +91" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none" />
       </div>
       <div>
         <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
           <label class="text-xs font-extrabold uppercase text-slate-600">Delivery Address *</label>
-          <button id="btn-cart-gps" type="button" class="px-2.5 py-1 rounded-lg bg-icase-blueLight text-icase-blue text-[11px] font-bold hover:bg-blue-100">
-            📍 Detect Current Location
-          </button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btn-cart-gps" type="button" ${state.cartGpsBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-icase-blueLight text-icase-blue text-[11px] font-bold hover:bg-blue-100 disabled:opacity-60">
+              ${state.cartGpsBusy ? 'Detecting location...' : '📍 Detect Current Location'}
+            </button>
+            <button id="btn-cart-pin" type="button" ${state.cartGpsBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-icase-navy text-[11px] font-bold hover:bg-slate-50">
+              📌 Pin on Map
+            </button>
+          </div>
         </div>
-        ${state.cartGpsMsg ? `<div class="text-[11px] font-semibold text-icase-blue mb-1">${escapeHtml(state.cartGpsMsg)}</div>` : ''}
-        <textarea id="checkout-address" rows="2" required placeholder="House / Flat No., Street, Landmark, City, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none">${escapeHtml(state.profile.address || '')}</textarea>
+        ${state.cartGpsMsg ? `<div class="text-[11px] font-semibold mb-1 ${state.cartGpsIsError ? 'text-icase-red' : state.cartGpsBusy ? 'text-icase-blue' : 'text-emerald-600'}">${escapeHtml(state.cartGpsMsg)}</div>` : ''}
+        <textarea id="checkout-address" rows="2" required placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:border-icase-blue focus:outline-none">${escapeHtml(state.cartDraftAddress !== null ? state.cartDraftAddress : state.profile.address || '')}</textarea>
+        ${
+          state.cartPinnedCoords
+            ? `<div class="mt-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11px] font-bold text-icase-navy">
+                <span>📍 Coordinates: ${escapeHtml(state.cartPinnedCoords.coordsText)}</span>
+                <button id="btn-cart-adjust-pin" type="button" class="text-icase-blue font-extrabold hover:underline shrink-0">Adjust Pin</button>
+              </div>`
+            : ''
+        }
       </div>
 
       <div>
@@ -2929,22 +3099,66 @@ function renderCartDrawer() {
     })
   );
 
+  document.getElementById('checkout-name')?.addEventListener('input', (e) => {
+    state.cartDraftName = e.target.value;
+  });
+  document.getElementById('checkout-phone')?.addEventListener('input', (e) => {
+    state.cartDraftPhone = e.target.value;
+  });
+  document.getElementById('checkout-address')?.addEventListener('input', (e) => {
+    state.cartDraftAddress = e.target.value;
+  });
+
   document.getElementById('checkout-payment')?.addEventListener('change', (e) => {
     state.cartPaymentMethod = e.target.value;
   });
 
   document.getElementById('btn-cart-gps')?.addEventListener('click', async () => {
-    state.cartGpsMsg = 'Detecting live GPS location...';
+    state.cartDraftName = document.getElementById('checkout-name')?.value ?? state.cartDraftName;
+    state.cartDraftPhone = document.getElementById('checkout-phone')?.value ?? state.cartDraftPhone;
+    state.cartDraftAddress = document.getElementById('checkout-address')?.value ?? state.cartDraftAddress;
+    state.cartGpsBusy = true;
+    state.cartGpsIsError = false;
+    state.cartGpsMsg = 'Detecting location...';
     renderCartDrawer();
     try {
       const res = await detectCurrentLocation();
-      state.profile = { ...state.profile, address: res.formattedAddress };
-      state.cartGpsMsg = res.isGeocoded ? 'Location detected via GPS.' : 'GPS coordinates captured.';
+      const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+      state.cartPinnedCoords = { latitude: res.latitude, longitude: res.longitude, coordsText };
+      state.cartDraftAddress = res.formattedAddress;
+      state.cartGpsMsg = res.isGeocoded
+        ? `Location detected (${coordsText}).`
+        : `Coordinates captured (${coordsText}). Add house/landmark below.`;
     } catch (err) {
+      state.cartGpsIsError = true;
       state.cartGpsMsg = err.message || 'Could not detect GPS location.';
+    } finally {
+      state.cartGpsBusy = false;
     }
     renderCartDrawer();
   });
+
+  const openCartPin = () => {
+    state.cartDraftName = document.getElementById('checkout-name')?.value ?? state.cartDraftName;
+    state.cartDraftPhone = document.getElementById('checkout-phone')?.value ?? state.cartDraftPhone;
+    state.cartDraftAddress = document.getElementById('checkout-address')?.value ?? state.cartDraftAddress;
+    openLocationPinModal({
+      initialLat: state.cartPinnedCoords?.latitude,
+      initialLon: state.cartPinnedCoords?.longitude,
+      onConfirm: (res) => {
+        const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+        state.cartPinnedCoords = { latitude: res.latitude, longitude: res.longitude, coordsText };
+        state.cartDraftAddress = res.formattedAddress;
+        state.cartGpsIsError = false;
+        state.cartGpsMsg = res.isGeocoded
+          ? `Pinned location confirmed (${coordsText}).`
+          : `Pinned coordinates confirmed (${coordsText}). Add house/landmark below.`;
+        renderCartDrawer();
+      }
+    });
+  };
+  document.getElementById('btn-cart-pin')?.addEventListener('click', openCartPin);
+  document.getElementById('btn-cart-adjust-pin')?.addEventListener('click', openCartPin);
 
   document.getElementById('cart-checkout-form')?.addEventListener('submit', handleCheckoutSubmit);
 }
@@ -3029,6 +3243,12 @@ async function handleCheckoutSubmit(e) {
     state.cartItems = [];
     saveJsonStorage(STORAGE_CART_KEY, []);
     updateCartBadge();
+    state.cartDraftName = null;
+    state.cartDraftPhone = null;
+    state.cartDraftAddress = null;
+    state.cartPinnedCoords = null;
+    state.cartGpsMsg = '';
+    state.cartGpsIsError = false;
     state.cartPlacedOrder = orderPayload;
     showToast(`Order #${orderId} placed & synced live!`);
   } catch (err) {
@@ -3066,7 +3286,9 @@ function prefillRepairCustomerFields() {
   if (n && !n.value && state.profile.name) n.value = state.profile.name;
   if (p && !p.value && state.profile.phone) p.value = state.profile.phone;
   if (w && !w.value && state.profile.whatsapp) w.value = state.profile.whatsapp;
-  if (a && !a.value && state.profile.address) a.value = state.profile.address;
+  if (a && !a.value && !state.repairAddressEdited && state.profile.address) {
+    a.value = state.profile.address;
+  }
 }
 
 function renderRepairBrands() {
@@ -3263,6 +3485,11 @@ async function handleRepairSubmit(e) {
     state.repairModel = '';
     state.repairSearch = '';
     state.repairComplaints = [];
+    state.repairAddressEdited = false;
+    state.repairPinnedCoords = null;
+    document.getElementById('repair-coords-chip')?.classList.add('hidden');
+    const repairGpsStatus = document.getElementById('repair-gps-status');
+    if (repairGpsStatus) repairGpsStatus.textContent = '';
     document.getElementById('device-search-input').value = '';
     document.getElementById('repair-description').value = '';
     renderRepairBrands();
@@ -3596,6 +3823,10 @@ function openAccountModal() {
   state.accountOpen = true;
   state.accountStatus = '';
   state.accountError = '';
+  state.accountDraftName = null;
+  state.accountDraftPhone = null;
+  state.accountDraftWhatsapp = null;
+  state.accountDraftAddress = null;
   syncMobileBottomNavActive();
   renderAccountModal();
   document.getElementById('account-modal-overlay')?.classList.remove('hidden');
@@ -3603,6 +3834,10 @@ function openAccountModal() {
 
 function closeAccountModal() {
   state.accountOpen = false;
+  state.accountDraftName = null;
+  state.accountDraftPhone = null;
+  state.accountDraftWhatsapp = null;
+  state.accountDraftAddress = null;
   syncMobileBottomNavActive();
   document.getElementById('account-modal-overlay')?.classList.add('hidden');
 }
@@ -3669,23 +3904,23 @@ function renderAccountModal() {
         <div class="grid sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Full Name</label>
-            <input id="acct-name" type="text" value="${escapeHtml(state.profile.name || '')}" placeholder="Your Full Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+            <input id="acct-name" type="text" value="${escapeHtml(state.accountDraftName !== null ? state.accountDraftName : state.profile.name || '')}" placeholder="Your Full Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Mobile Number</label>
-            <input id="acct-phone" type="tel" value="${escapeHtml(state.profile.phone || '')}" placeholder="+91 9876543210" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+            <input id="acct-phone" type="tel" value="${escapeHtml(state.accountDraftPhone !== null ? state.accountDraftPhone : state.profile.phone || '')}" placeholder="+91 9876543210" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
           </div>
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp Number</label>
-          <input id="acct-whatsapp" type="tel" value="${escapeHtml(state.profile.whatsapp || '')}" placeholder="Same as mobile if blank" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+          <input id="acct-whatsapp" type="tel" value="${escapeHtml(state.accountDraftWhatsapp !== null ? state.accountDraftWhatsapp : state.profile.whatsapp || '')}" placeholder="Same as mobile if blank" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
         </div>
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="text-xs font-bold text-slate-600">Saved Delivery / Pickup Address</label>
-            <button id="acct-gps-btn" type="button" class="text-xs font-bold text-icase-blue hover:underline">📍 Use Current GPS Location</button>
+            <button id="acct-gps-btn" type="button" ${state.accountGpsBusy ? 'disabled' : ''} class="text-xs font-bold text-icase-blue hover:underline disabled:opacity-60">${state.accountGpsBusy ? 'Detecting location...' : '📍 Detect Current Location'}</button>
           </div>
-          <textarea id="acct-address" rows="2" placeholder="House / Flat No., Street, Landmark, City, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm">${escapeHtml(state.profile.address || '')}</textarea>
+          <textarea id="acct-address" rows="2" placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm">${escapeHtml(state.accountDraftAddress !== null ? state.accountDraftAddress : state.profile.address || '')}</textarea>
         </div>
         <button type="submit" class="px-5 py-2.5 rounded-xl bg-icase-navy hover:bg-icase-dark text-white text-sm font-bold">
           Save &amp; Sync Profile
@@ -3820,14 +4055,37 @@ function renderAccountModal() {
     setActiveTab('admin');
   });
 
+  document.getElementById('acct-name')?.addEventListener('input', (e) => {
+    state.accountDraftName = e.target.value;
+  });
+  document.getElementById('acct-phone')?.addEventListener('input', (e) => {
+    state.accountDraftPhone = e.target.value;
+  });
+  document.getElementById('acct-whatsapp')?.addEventListener('input', (e) => {
+    state.accountDraftWhatsapp = e.target.value;
+  });
+  document.getElementById('acct-address')?.addEventListener('input', (e) => {
+    state.accountDraftAddress = e.target.value;
+  });
+
   document.getElementById('acct-gps-btn')?.addEventListener('click', async () => {
+    state.accountDraftName = document.getElementById('acct-name')?.value ?? state.accountDraftName;
+    state.accountDraftPhone = document.getElementById('acct-phone')?.value ?? state.accountDraftPhone;
+    state.accountDraftWhatsapp = document.getElementById('acct-whatsapp')?.value ?? state.accountDraftWhatsapp;
+    state.accountDraftAddress = document.getElementById('acct-address')?.value ?? state.accountDraftAddress;
+    state.accountGpsBusy = true;
+    state.accountError = '';
+    state.accountStatus = 'Detecting location...';
+    renderAccountModal();
     try {
       const res = await detectCurrentLocation();
-      const addrBox = document.getElementById('acct-address');
-      if (addrBox) addrBox.value = res.formattedAddress;
-      state.accountStatus = 'GPS location detected.';
+      state.accountDraftAddress = res.formattedAddress;
+      state.accountStatus = `Location detected (${res.coordsText || 'GPS'}).`;
     } catch (err) {
+      state.accountStatus = '';
       state.accountError = err.message || 'Could not detect GPS location.';
+    } finally {
+      state.accountGpsBusy = false;
     }
     renderAccountModal();
   });
@@ -3857,6 +4115,10 @@ function renderAccountModal() {
       whatsapp: waRaw || normalized || '',
       address: addrVal
     });
+    state.accountDraftName = null;
+    state.accountDraftPhone = null;
+    state.accountDraftWhatsapp = null;
+    state.accountDraftAddress = null;
     state.accountStatus = 'Profile saved & synced to Cloud Firestore!';
     state.accountError = '';
     renderAccountModal();
@@ -7179,29 +7441,85 @@ function bindGlobalEvents() {
     renderDeviceDropdown();
   });
 
+  const repairAddrInput = document.getElementById('repair-address');
+  repairAddrInput?.addEventListener('input', () => {
+    state.repairAddressEdited = true;
+  });
+
+  const updateRepairCoordinatesChip = (coords) => {
+    const chip = document.getElementById('repair-coords-chip');
+    const txt = document.getElementById('repair-coords-text');
+    if (!chip || !txt) return;
+    if (coords && coords.coordsText) {
+      txt.textContent = `📍 Coordinates: ${coords.coordsText}`;
+      chip.classList.remove('hidden');
+    } else {
+      chip.classList.add('hidden');
+    }
+  };
+
   document.getElementById('btn-repair-gps')?.addEventListener('click', async () => {
+    const btnEl = document.getElementById('btn-repair-gps');
+    const btnLabelEl = document.getElementById('btn-repair-gps-label');
     const statusEl = document.getElementById('repair-gps-status');
     const addrEl = document.getElementById('repair-address');
+    if (btnEl) btnEl.disabled = true;
+    if (btnLabelEl) btnLabelEl.textContent = 'Detecting location...';
     if (statusEl) {
       statusEl.className = 'text-xs font-semibold text-icase-blue mb-1.5';
-      statusEl.textContent = 'Fetching live GPS location...';
+      statusEl.textContent = 'Detecting location...';
     }
     try {
       const res = await detectCurrentLocation();
+      const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+      state.repairPinnedCoords = { latitude: res.latitude, longitude: res.longitude, coordsText };
+      state.repairAddressEdited = false;
       if (addrEl) addrEl.value = res.formattedAddress;
+      updateRepairCoordinatesChip(state.repairPinnedCoords);
       if (statusEl) {
         statusEl.className = 'text-xs font-semibold text-icase-green mb-1.5';
+        const roughHint =
+          res.accuracyMeters && res.accuracyMeters > 1500
+            ? ` (±${(res.accuracyMeters / 1000).toFixed(1)} km — use Pin on Map or edit landmark below)`
+            : '';
         statusEl.textContent = res.isGeocoded
-          ? 'Current location detected via GPS.'
-          : 'GPS coordinates captured. Add house/street details if needed.';
+          ? `Location detected (${coordsText})${roughHint}`
+          : `Coordinates captured (${coordsText}). Add house/landmark details below.`;
       }
     } catch (err) {
       if (statusEl) {
         statusEl.className = 'text-xs font-semibold text-icase-red mb-1.5';
         statusEl.textContent = err.message || 'Could not detect GPS location.';
       }
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+      if (btnLabelEl) btnLabelEl.textContent = 'Detect Current Location';
     }
   });
+
+  const openRepairPinModal = () => {
+    openLocationPinModal({
+      initialLat: state.repairPinnedCoords?.latitude,
+      initialLon: state.repairPinnedCoords?.longitude,
+      onConfirm: (res) => {
+        const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+        state.repairPinnedCoords = { latitude: res.latitude, longitude: res.longitude, coordsText };
+        state.repairAddressEdited = false;
+        const addrEl = document.getElementById('repair-address');
+        const statusEl = document.getElementById('repair-gps-status');
+        if (addrEl) addrEl.value = res.formattedAddress;
+        updateRepairCoordinatesChip(state.repairPinnedCoords);
+        if (statusEl) {
+          statusEl.className = 'text-xs font-semibold text-icase-green mb-1.5';
+          statusEl.textContent = res.isGeocoded
+            ? `Pinned location confirmed (${coordsText}). Edit house/landmark below if needed.`
+            : `Pinned coordinates confirmed (${coordsText}). Add house/landmark details below.`;
+        }
+      }
+    });
+  };
+  document.getElementById('btn-repair-pin')?.addEventListener('click', openRepairPinModal);
+  document.getElementById('btn-repair-adjust-pin')?.addEventListener('click', openRepairPinModal);
 
   document.getElementById('repair-booking-form')?.addEventListener('submit', handleRepairSubmit);
   document.getElementById('btn-track-booked-repair')?.addEventListener('click', () => {
@@ -7260,6 +7578,126 @@ function bindGlobalEvents() {
   document.getElementById('btn-video-done')?.addEventListener('click', closeVideoModal);
   document.getElementById('video-demo-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'video-demo-modal') closeVideoModal();
+  });
+
+  // Location Pin Modal listeners
+  document.getElementById('pin-modal-close')?.addEventListener('click', closeLocationPinModal);
+  document.getElementById('pin-modal-cancel')?.addEventListener('click', closeLocationPinModal);
+  document.getElementById('location-pin-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'location-pin-modal') closeLocationPinModal();
+  });
+  document.getElementById('pin-zoom-in')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!activePinModal) return;
+    activePinModal.zoom = Math.min(18, activePinModal.zoom + 1);
+    renderPinModalMap();
+  });
+  document.getElementById('pin-zoom-out')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!activePinModal) return;
+    activePinModal.zoom = Math.max(12, activePinModal.zoom - 1);
+    renderPinModalMap();
+  });
+  document.getElementById('pin-modal-gps-btn')?.addEventListener('click', async () => {
+    if (!activePinModal || activePinModal.detecting || activePinModal.confirming) return;
+    activePinModal.detecting = true;
+    activePinModal.statusErr = '';
+    activePinModal.statusMsg = 'Detecting location...';
+    renderPinModalMap();
+    try {
+      const res = await detectCurrentLocation();
+      if (!activePinModal) return;
+      activePinModal.pinLat = res.latitude;
+      activePinModal.pinLon = res.longitude;
+      activePinModal.zoom = 17;
+      activePinModal.statusMsg = res.accuracyMeters
+        ? `GPS locked (±${res.accuracyMeters}m). Drag map if needed, then confirm.`
+        : 'GPS location centered. Drag map if needed, then confirm.';
+    } catch (err) {
+      if (!activePinModal) return;
+      activePinModal.statusMsg = '';
+      activePinModal.statusErr = err.message || 'Could not detect GPS location.';
+    } finally {
+      if (activePinModal) {
+        activePinModal.detecting = false;
+        renderPinModalMap();
+      }
+    }
+  });
+  document.getElementById('pin-modal-confirm')?.addEventListener('click', async () => {
+    if (!activePinModal || activePinModal.detecting || activePinModal.confirming) return;
+    const modalSnapshot = activePinModal;
+    modalSnapshot.confirming = true;
+    modalSnapshot.statusErr = '';
+    modalSnapshot.statusMsg = 'Confirming pinned address...';
+    renderPinModalMap();
+    let result;
+    try {
+      result = await reverseGeocodeCoordinates(modalSnapshot.pinLat, modalSnapshot.pinLon);
+    } catch {
+      const coordsText = formatCoordinates(modalSnapshot.pinLat, modalSnapshot.pinLon);
+      result = {
+        latitude: modalSnapshot.pinLat,
+        longitude: modalSnapshot.pinLon,
+        coordsText,
+        placeLabel: '',
+        formattedAddress: `GPS Coordinates: ${coordsText}`,
+        isGeocoded: false
+      };
+    }
+    const cb = modalSnapshot.onConfirm;
+    closeLocationPinModal();
+    if (cb) cb(result);
+  });
+
+  const pinViewport = document.getElementById('pin-map-viewport');
+  pinViewport?.addEventListener('pointerdown', (e) => {
+    if (!activePinModal || activePinModal.detecting || activePinModal.confirming) return;
+    if (e.target.closest('#pin-zoom-in, #pin-zoom-out')) return;
+    pinViewport.setPointerCapture?.(e.pointerId);
+    activePinModal.drag = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startTile: latLonToTileXY(activePinModal.pinLat, activePinModal.pinLon, activePinModal.zoom),
+      moved: false
+    };
+  });
+  pinViewport?.addEventListener('pointermove', (e) => {
+    if (!activePinModal || !activePinModal.drag) return;
+    const drag = activePinModal.drag;
+    const dxPx = e.clientX - drag.startX;
+    const dyPx = e.clientY - drag.startY;
+    if (Math.hypot(dxPx, dyPx) > 4) drag.moved = true;
+    const next = tileXYToLatLon(
+      drag.startTile.x - dxPx / PIN_TILE_SIZE,
+      drag.startTile.y - dyPx / PIN_TILE_SIZE,
+      activePinModal.zoom
+    );
+    activePinModal.pinLat = next.latitude;
+    activePinModal.pinLon = next.longitude;
+    renderPinModalMap();
+  });
+  pinViewport?.addEventListener('pointerup', (e) => {
+    if (!activePinModal || !activePinModal.drag) return;
+    const drag = activePinModal.drag;
+    activePinModal.drag = null;
+    if (!drag.moved) {
+      const rect = pinViewport.getBoundingClientRect();
+      const offsetX = e.clientX - (rect.left + rect.width / 2);
+      const offsetY = e.clientY - (rect.top + rect.height / 2);
+      const cur = latLonToTileXY(activePinModal.pinLat, activePinModal.pinLon, activePinModal.zoom);
+      const next = tileXYToLatLon(
+        cur.x + offsetX / PIN_TILE_SIZE,
+        cur.y + offsetY / PIN_TILE_SIZE,
+        activePinModal.zoom
+      );
+      activePinModal.pinLat = next.latitude;
+      activePinModal.pinLon = next.longitude;
+      renderPinModalMap();
+    }
+  });
+  pinViewport?.addEventListener('pointercancel', () => {
+    if (activePinModal) activePinModal.drag = null;
   });
   document.getElementById('btn-video-play-pause')?.addEventListener('click', () => {
     const video = document.getElementById('sample-guard-video');

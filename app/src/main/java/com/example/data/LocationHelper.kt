@@ -64,31 +64,14 @@ object LocationHelper {
             return LocationDetectResult.Error("Device GPS / Location is turned off. Please enable Location services and try again.")
         }
 
-        // Try live current location first (prefer GPS if enabled, then Network)
+        // Request live current location only (prefer GPS with 10s timeout, then Network if GPS unavailable)
+        // Never serve a stale cached last-known or rough IP fallback.
         var bestLocation: Location? = null
-        val providersToTry = buildList {
-            if (gpsEnabled) add(LocationManager.GPS_PROVIDER)
-            if (netEnabled) add(LocationManager.NETWORK_PROVIDER)
+        if (gpsEnabled) {
+            bestLocation = requestSingleCurrentLocation(context, lm, LocationManager.GPS_PROVIDER, timeoutMs = 10_000L)
         }
-
-        for (provider in providersToTry) {
-            val fresh = requestSingleCurrentLocation(context, lm, provider, timeoutMs = 8000L)
-            if (fresh != null) {
-                bestLocation = chooseBetterLocation(bestLocation, fresh)
-                if (provider == LocationManager.GPS_PROVIDER) break
-            }
-        }
-
-        // Fall back to the freshest last-known location across providers
-        if (bestLocation == null) {
-            val lastKnownCandidates = listOf(
-                LocationManager.GPS_PROVIDER,
-                LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER
-            ).mapNotNull { provider ->
-                runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
-            }
-            bestLocation = lastKnownCandidates.maxByOrNull { it.time }
+        if (bestLocation == null && netEnabled) {
+            bestLocation = requestSingleCurrentLocation(context, lm, LocationManager.NETWORK_PROVIDER, timeoutMs = 8_000L)
         }
 
         val resolved = bestLocation

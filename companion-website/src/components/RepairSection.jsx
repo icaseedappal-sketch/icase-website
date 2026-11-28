@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Wrench, CheckCircle, Info, Search, Navigation, ChevronDown } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Wrench, CheckCircle, Info, Search, Navigation, ChevronDown, MapPin } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { COMPLAINT_OPTIONS, REPAIR_DATE_OPTIONS, TIME_SLOTS, normalizePhoneToE164 } from '../data/constants';
 import { MAJOR_DEVICE_BRANDS, searchDeviceCatalog } from '../data/deviceCatalog';
-import { detectCurrentLocation } from '../data/locationHelper';
+import { detectCurrentLocation, formatCoordinates } from '../data/locationHelper';
+import LocationPinModal from './LocationPinModal';
 
 export default function RepairSection({ profile, resolvedUserId, onEnsureProfile, onTrackId }) {
   const [brandName, setBrandName] = useState('');
@@ -24,6 +25,10 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
   const [detectingGps, setDetectingGps] = useState(false);
   const [gpsStatus, setGpsStatus] = useState('');
   const [gpsIsError, setGpsIsError] = useState(false);
+  const [pinnedCoords, setPinnedCoords] = useState(null);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+
+  const addressEditedRef = useRef(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +38,9 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
     if (profile.name && !customerName) setCustomerName(profile.name);
     if (profile.phone && !phoneNumber) setPhoneNumber(profile.phone);
     if (profile.whatsapp && !whatsappNumber) setWhatsappNumber(profile.whatsapp);
-    if (profile.address && !pickupAddress) setPickupAddress(profile.address);
+    if (profile.address && !pickupAddress && !addressEditedRef.current) {
+      setPickupAddress(profile.address);
+    }
   }, [profile]);
 
   const filteredDevices = useMemo(
@@ -50,14 +57,24 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
   async function handleDetectGps() {
     setDetectingGps(true);
     setGpsIsError(false);
-    setGpsStatus('Fetching live GPS location...');
+    setGpsStatus('Detecting location...');
     try {
       const res = await detectCurrentLocation();
+      addressEditedRef.current = false;
+      setPinnedCoords({
+        latitude: res.latitude,
+        longitude: res.longitude,
+        coordsText: res.coordsText || formatCoordinates(res.latitude, res.longitude)
+      });
       setPickupAddress(res.formattedAddress);
+      const roughHint =
+        res.accuracyMeters && res.accuracyMeters > 1500
+          ? ` (±${(res.accuracyMeters / 1000).toFixed(1)} km — adjust pin or add house/landmark below)`
+          : '';
       setGpsStatus(
         res.isGeocoded
-          ? 'Current location detected via GPS.'
-          : 'GPS coordinates captured. Add house/street details if needed.'
+          ? `Location detected (${res.coordsText})${roughHint}`
+          : `Coordinates captured (${res.coordsText}). Add house/landmark details below.`
       );
     } catch (err) {
       setGpsIsError(true);
@@ -65,6 +82,24 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
     } finally {
       setDetectingGps(false);
     }
+  }
+
+  function handlePinConfirmed(res) {
+    addressEditedRef.current = false;
+    const coordsText = res.coordsText || formatCoordinates(res.latitude, res.longitude);
+    setPinnedCoords({
+      latitude: res.latitude,
+      longitude: res.longitude,
+      coordsText
+    });
+    setPickupAddress(res.formattedAddress);
+    setGpsIsError(false);
+    setGpsStatus(
+      res.isGeocoded
+        ? `Pinned location confirmed (${coordsText}). You can edit house/landmark details below.`
+        : `Pinned coordinates confirmed (${coordsText}). Add house/landmark details below.`
+    );
+    setPinModalOpen(false);
   }
 
   async function handleSubmit(e) {
@@ -398,23 +433,35 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
               }}
             >
               <label style={{ margin: 0 }}>Doorstep Pickup Address</label>
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ background: '#EAF2FF', color: '#0066CC', fontWeight: 700 }}
-                onClick={handleDetectGps}
-                disabled={detectingGps}
-              >
-                <Navigation size={14} />
-                {detectingGps ? 'Detecting GPS...' : 'Use GPS / Detect Current Location'}
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: '#EAF2FF', color: '#0066CC', fontWeight: 700 }}
+                  onClick={handleDetectGps}
+                  disabled={detectingGps}
+                >
+                  <Navigation size={14} />
+                  {detectingGps ? 'Detecting location...' : 'Detect Current Location'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ fontWeight: 700 }}
+                  onClick={() => setPinModalOpen(true)}
+                  disabled={detectingGps}
+                >
+                  <MapPin size={14} />
+                  Pin on Map
+                </button>
+              </div>
             </div>
             {gpsStatus && (
               <div
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: gpsIsError ? '#E50914' : '#10B981',
+                  color: gpsIsError ? '#E50914' : detectingGps ? '#0066CC' : '#10B981',
                   marginBottom: 6
                 }}
               >
@@ -424,10 +471,48 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
             <textarea
               className="input"
               rows={2}
-              placeholder="House / Flat No., Street, Landmark, City, PIN"
+              placeholder="House / Flat No., Street, Landmark, Edappal / Nearby Area, PIN"
               value={pickupAddress}
-              onChange={(e) => setPickupAddress(e.target.value)}
+              onChange={(e) => {
+                addressEditedRef.current = true;
+                setPickupAddress(e.target.value);
+              }}
             />
+            {pinnedCoords && (
+              <div
+                style={{
+                  marginTop: 6,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: '#0A1128',
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: 8,
+                  padding: '5px 10px'
+                }}
+              >
+                <span>📍 Coordinates: {pinnedCoords.coordsText}</span>
+                <button
+                  type="button"
+                  style={{
+                    border: 'none',
+                    background: 'none',
+                    color: '#0066CC',
+                    fontWeight: 800,
+                    fontSize: 11.5,
+                    cursor: 'pointer'
+                  }}
+                  onClick={() => setPinModalOpen(true)}
+                >
+                  Adjust Pin
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Manual Detailed Problem Description kept active at bottom */}
@@ -473,6 +558,14 @@ export default function RepairSection({ profile, resolvedUserId, onEnsureProfile
           </button>
         </form>
       )}
+
+      <LocationPinModal
+        isOpen={pinModalOpen}
+        initialLatitude={pinnedCoords?.latitude}
+        initialLongitude={pinnedCoords?.longitude}
+        onClose={() => setPinModalOpen(false)}
+        onConfirm={handlePinConfirmed}
+      />
     </div>
   );
 }

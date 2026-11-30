@@ -5,6 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -206,126 +211,131 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                 }
             }
         ) { innerPadding ->
-            Box(
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                },
+                label = "mainScreenTransition",
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-            ) {
-            when (val screen = currentScreen) {
-                is Screen.Home -> {
-                    HomeScreen(
-                        viewModel = viewModel,
-                        onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
-                        onNavigateToRepair = { viewModel.navigateTo(Screen.RepairPickup) },
-                        snackbarHostState = snackbarHostState
-                    )
-                }
-                is Screen.Shop -> {
-                    ShopScreen(
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        onCartClick = { viewModel.navigateTo(Screen.Cart) },
-                        onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
-                        onOpenScreenGuards = { viewModel.navigateTo(Screen.ScreenGuards()) },
-                        snackbarHostState = snackbarHostState
-                    )
-                }
-                is Screen.ScreenGuards -> {
-                    ScreenGuardsScreen(
-                        viewModel = viewModel,
-                        initialSection = screen.initialSection,
-                        initialGlassType = screen.initialGlassType,
-                        onBack = { viewModel.navigateBack() },
-                        onCartClick = { viewModel.navigateTo(Screen.Cart) }
-                    )
-                }
-                is Screen.ProductDetail -> {
-                    ProductDetailScreen(
-                        product = screen.product,
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        onNavigateToRepair = { viewModel.navigateTo(Screen.RepairPickup) },
-                        snackbarHostState = snackbarHostState
-                    )
-                }
-                is Screen.Cart -> {
-                    CartAndCheckoutScreen(
-                        viewModel = viewModel,
-                        onTrackOrder = { orderId ->
-                            viewModel.navigateTo(Screen.TrackOrder)
-                            viewModel.searchTracking(orderId)
-                        },
-                        onContinueShopping = { viewModel.navigateToHome() }
-                    )
-                }
-                is Screen.RepairPickup -> {
-                    RepairPickupScreen(
-                        viewModel = viewModel,
-                        onTrackRepair = { repairId ->
-                            viewModel.navigateTo(Screen.TrackOrder)
-                            viewModel.searchTracking(repairId)
-                        }
-                    )
-                }
-                is Screen.TrackOrder -> {
-                    TrackOrderScreen(viewModel = viewModel)
-                }
-                is Screen.Profile -> {
-                    ProfileScreen(
-                        viewModel = viewModel,
-                        onTrackOrder = { id ->
-                            viewModel.navigateTo(Screen.TrackOrder)
-                            viewModel.searchTracking(id)
-                        }
-                    )
-                }
-                is Screen.MyOrders -> {
-                    MyOrdersScreen(
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        onTrackOrder = { id ->
-                            viewModel.navigateTo(Screen.TrackOrder)
-                            viewModel.searchTracking(id)
-                        },
-                        onExploreShop = { viewModel.navigateTo(Screen.Shop) }
-                    )
-                }
-                is Screen.MyRepairs -> {
-                    MyRepairsScreen(
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        onTrackRepair = { id ->
-                            viewModel.navigateTo(Screen.TrackOrder)
-                            viewModel.searchTracking(id)
-                        },
-                        onBookRepair = { viewModel.navigateTo(Screen.RepairPickup) }
-                    )
-                }
-                is Screen.MyAddresses -> {
-                    MyAddressesScreen(
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        snackbarHostState = snackbarHostState
-                    )
-                }
-                is Screen.Wishlist -> {
-                    WishlistScreen(
-                        viewModel = viewModel,
-                        onBack = { viewModel.navigateBack() },
-                        onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
-                        onExploreShop = { viewModel.navigateTo(Screen.Shop) },
-                        snackbarHostState = snackbarHostState
-                    )
-                }
-                is Screen.AdminDashboard -> {
-                    AdminDashboardScreen(
-                        viewModel = viewModel,
-                        onLogout = { viewModel.adminLogout() }
-                    )
+            ) { screen ->
+                when (screen) {
+                    is Screen.Home -> {
+                        HomeScreen(
+                            viewModel = viewModel,
+                            onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
+                            onNavigateToRepair = { viewModel.navigateTo(Screen.RepairPickup) },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.Shop -> {
+                        ShopScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onCartClick = { viewModel.navigateTo(Screen.Cart) },
+                            onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
+                            onOpenScreenGuards = { viewModel.navigateTo(Screen.ScreenGuards()) },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.ScreenGuards -> {
+                        ScreenGuardsScreen(
+                            viewModel = viewModel,
+                            initialSection = screen.initialSection,
+                            initialGlassType = screen.initialGlassType,
+                            onBack = { viewModel.navigateBack() },
+                            onCartClick = { viewModel.navigateTo(Screen.Cart) }
+                        )
+                    }
+                    is Screen.ProductDetail -> {
+                        ProductDetailScreen(
+                            product = screen.product,
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onNavigateToRepair = { viewModel.navigateTo(Screen.RepairPickup) },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.Cart -> {
+                        CartAndCheckoutScreen(
+                            viewModel = viewModel,
+                            onTrackOrder = { orderId ->
+                                viewModel.navigateTo(Screen.TrackOrder)
+                                viewModel.searchTracking(orderId)
+                            },
+                            onContinueShopping = { viewModel.navigateToHome() }
+                        )
+                    }
+                    is Screen.RepairPickup -> {
+                        RepairPickupScreen(
+                            viewModel = viewModel,
+                            onTrackRepair = { repairId ->
+                                viewModel.navigateTo(Screen.TrackOrder)
+                                viewModel.searchTracking(repairId)
+                            }
+                        )
+                    }
+                    is Screen.TrackOrder -> {
+                        TrackOrderScreen(viewModel = viewModel)
+                    }
+                    is Screen.Profile -> {
+                        ProfileScreen(
+                            viewModel = viewModel,
+                            onTrackOrder = { id ->
+                                viewModel.navigateTo(Screen.TrackOrder)
+                                viewModel.searchTracking(id)
+                            }
+                        )
+                    }
+                    is Screen.MyOrders -> {
+                        MyOrdersScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onTrackOrder = { id ->
+                                viewModel.navigateTo(Screen.TrackOrder)
+                                viewModel.searchTracking(id)
+                            },
+                            onExploreShop = { viewModel.navigateTo(Screen.Shop) }
+                        )
+                    }
+                    is Screen.MyRepairs -> {
+                        MyRepairsScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onTrackRepair = { id ->
+                                viewModel.navigateTo(Screen.TrackOrder)
+                                viewModel.searchTracking(id)
+                            },
+                            onBookRepair = { viewModel.navigateTo(Screen.RepairPickup) }
+                        )
+                    }
+                    is Screen.MyAddresses -> {
+                        MyAddressesScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.Wishlist -> {
+                        WishlistScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
+                            onExploreShop = { viewModel.navigateTo(Screen.Shop) },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.AdminDashboard -> {
+                        AdminDashboardScreen(
+                            viewModel = viewModel,
+                            onLogout = { viewModel.adminLogout() }
+                        )
+                    }
                 }
             }
         }
-    }
     }
 
     // Concealed Admin Password Modal (triggered only after 5 logo taps)

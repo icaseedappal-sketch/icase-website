@@ -3,6 +3,9 @@ package com.example.ui.components
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,6 +64,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -82,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -100,14 +105,18 @@ import com.example.data.ProductEntity
 import com.example.data.ProductRatingSummary
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGold
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
+import com.example.ui.theme.iCaseNavyElevated
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
+import kotlin.math.roundToInt
 
 /**
  * The exact iCASE Brand Logo matching all screens in the reference image:
@@ -228,75 +237,94 @@ fun AppTopBar(
         color = Color.White,
         shadowElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                        )
                     )
-                )
-                .padding(horizontal = if (spec.isCompactSmall) 6.dp else 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                onClick = { onMenuClicked?.invoke() },
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("top_menu_button")
+                    .padding(horizontal = if (spec.isCompactSmall) 8.dp else 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Menu",
-                    tint = iCaseNavy,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .testTag("app_logo_tap"),
-                contentAlignment = Alignment.Center
-            ) {
-                ICaseLogo(
-                    onClick = { viewModel.onLogoClicked() }
-                )
-            }
-
-            IconButton(
-                onClick = onCartClicked,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("top_cart_button")
-            ) {
-                BadgedBox(
-                    badge = {
-                        if (totalCartCount > 0) {
-                            Badge(
-                                containerColor = iCaseRed,
-                                contentColor = Color.White
-                            ) {
-                                Text(
-                                    text = "$totalCartCount",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                IconButton(
+                    onClick = { onMenuClicked?.invoke() },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("top_menu_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.ShoppingCart,
-                        contentDescription = "Shopping Cart",
-                        tint = iCaseNavy,
-                        modifier = Modifier.size(26.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceSubtle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Menu",
+                            tint = iCaseNavy,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .testTag("app_logo_tap"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ICaseLogo(
+                        onClick = { viewModel.onLogoClicked() }
                     )
                 }
+
+                IconButton(
+                    onClick = onCartClicked,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("top_cart_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (totalCartCount > 0) {
+                                Badge(
+                                    containerColor = iCaseRed,
+                                    contentColor = Color.White
+                                ) {
+                                    Text(
+                                        text = if (totalCartCount > 99) "99+" else "$totalCartCount",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ShoppingCart,
+                                contentDescription = "Shopping Cart",
+                                tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
             }
+            HorizontalDivider(color = BorderLight, thickness = 1.dp)
         }
     }
 }
@@ -337,45 +365,60 @@ fun AppBottomNav(
 ) {
     val spec = LocalResponsiveSpec.current
 
-    NavigationBar(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        containerColor = Color.White,
-        tonalElevation = 6.dp,
-        windowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-        )
+        color = Color.White,
+        shadowElevation = 8.dp
     ) {
-        appNavDestinations.forEach { item ->
-            val isSelected = isScreenSelected(item.screen, currentScreen)
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onNavigate(item.screen) },
-                icon = {
-                    Icon(
-                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.label,
-                        modifier = Modifier.size(if (spec.isCompactSmall) 22.dp else 24.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = BorderLight, thickness = 1.dp)
+            NavigationBar(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                windowInsets = WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                )
+            ) {
+                appNavDestinations.forEach { item ->
+                    val isSelected = isScreenSelected(item.screen, currentScreen)
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
+                        animationSpec = tween(durationMillis = 180),
+                        label = "navLabelColor"
                     )
-                },
-                label = {
-                    Text(
-                        text = item.label,
-                        fontSize = spec.sp(11),
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    NavigationBarItem(
+                        selected = isSelected,
+                        onClick = { onNavigate(item.screen) },
+                        icon = {
+                            Icon(
+                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(if (spec.isCompactSmall) 21.dp else 23.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = item.label,
+                                fontSize = spec.sp(11),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = labelColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = iCaseRed,
+                            selectedTextColor = iCaseRed,
+                            unselectedIconColor = Color(0xFF64748B),
+                            unselectedTextColor = Color(0xFF64748B),
+                            indicatorColor = iCaseRedLight
+                        ),
+                        modifier = Modifier.testTag("nav_${item.label.lowercase()}")
                     )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = iCaseRed,
-                    selectedTextColor = iCaseRed,
-                    unselectedIconColor = Color(0xFF64748B),
-                    unselectedTextColor = Color(0xFF64748B),
-                    indicatorColor = Color.Transparent
-                ),
-                modifier = Modifier.testTag("nav_${item.label.lowercase()}")
-            )
+                }
+            }
         }
     }
 }
@@ -755,21 +798,28 @@ fun ProductCard(
 ) {
     val spec = LocalResponsiveSpec.current
 
+    val discountPct = remember(product.price, product.originalPrice) {
+        if (product.originalPrice > product.price && product.originalPrice > 0) {
+            (((product.originalPrice - product.price) / product.originalPrice) * 100.0).roundToInt()
+        } else 0
+    }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() }
             .testTag("product_card_${product.id}"),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(spec.productImageHeight)
-                    .background(Color(0xFFF1F5F9))
+                    .background(SurfaceSubtle)
             ) {
                 PouchThumbImage(
                     imageUrl = product.imageUrl,
@@ -781,23 +831,25 @@ fun ProductCard(
                 )
 
                 // Top Badges Row (prevents overlap on narrow cards)
-                if (product.isOneHourEligible || product.isPopular) {
+                if (product.isOneHourEligible || product.isPopular || discountPct >= 5) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(6.dp)
+                            .padding(7.dp)
                             .align(Alignment.TopCenter),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (product.isOneHourEligible) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(iCaseRed)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = iCaseRed,
+                                shadowElevation = 2.dp
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.ElectricBolt,
                                         contentDescription = null,
@@ -806,8 +858,8 @@ fun ProductCard(
                                     )
                                     Spacer(modifier = Modifier.width(2.dp))
                                     Text(
-                                        text = "1-Hour",
-                                        fontSize = spec.sp(10),
+                                        text = "1-Hr",
+                                        fontSize = spec.sp(9.5f),
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         maxLines = 1,
@@ -819,20 +871,34 @@ fun ProductCard(
                             Spacer(modifier = Modifier.width(1.dp))
                         }
 
-                        if (product.isPopular) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(iCaseNavy.copy(alpha = 0.9f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                        if (discountPct >= 5) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = iCaseNavy.copy(alpha = 0.92f)
+                            ) {
+                                Text(
+                                    text = "-$discountPct%",
+                                    fontSize = spec.sp(9.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseGold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else if (product.isPopular) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = iCaseNavy.copy(alpha = 0.92f)
                             ) {
                                 Text(
                                     text = "POPULAR",
-                                    fontSize = spec.sp(9.5f),
+                                    fontSize = spec.sp(9f),
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
                             }
                         }
@@ -843,11 +909,11 @@ fun ProductCard(
                 if (!product.inStock) {
                     Box(
                         modifier = Modifier
-                            .padding(6.dp)
+                            .padding(7.dp)
                             .align(Alignment.BottomStart)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF475569).copy(alpha = 0.92f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF475569).copy(alpha = 0.94f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "OUT OF STOCK",
@@ -863,11 +929,11 @@ fun ProductCard(
                 if (product.videoUrl.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .padding(6.dp)
+                            .padding(7.dp)
                             .align(Alignment.BottomEnd)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF0F172A).copy(alpha = 0.86f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(iCaseNavy.copy(alpha = 0.88f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "▶ Video",
@@ -887,15 +953,21 @@ fun ProductCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = product.category,
-                        fontSize = spec.sp(11.5f),
-                        color = iCaseBlue,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Surface(
+                        color = iCaseLightBlue,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = product.category,
+                            fontSize = spec.sp(10.5f),
+                            color = iCaseBlue,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                     if (ratingSummary != null && ratingSummary.reviewCount > 0) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Row(
@@ -925,20 +997,20 @@ fun ProductCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = product.name,
-                    fontSize = spec.sp(14.5f),
-                    lineHeight = spec.sp(19),
+                    fontSize = spec.sp(14f),
+                    lineHeight = spec.sp(18.5f),
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1E293B),
+                    color = iCaseNavy,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stackAction = maxWidth < 148.dp
@@ -962,8 +1034,8 @@ fun ProductCard(
                                 if (product.originalPrice > product.price) {
                                     Text(
                                         text = "₹${"%.0f".format(product.originalPrice)}",
-                                        fontSize = spec.sp(12),
-                                        color = Color.Gray,
+                                        fontSize = spec.sp(11.5f),
+                                        color = Color(0xFF94A3B8),
                                         textDecoration = TextDecoration.LineThrough,
                                         maxLines = 1,
                                         softWrap = false
@@ -974,10 +1046,10 @@ fun ProductCard(
                                 onClick = onAddToCart,
                                 enabled = product.inStock,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = iCaseRed,
+                                    containerColor = iCaseNavy,
                                     disabledContainerColor = Color(0xFFCBD5E1)
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -987,11 +1059,11 @@ fun ProductCard(
                                 Icon(
                                     imageVector = Icons.Default.ShoppingCart,
                                     contentDescription = "Add",
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (product.inStock) "Add" else "Sold Out",
+                                    text = if (product.inStock) "Add to Cart" else "Sold Out",
                                     fontSize = spec.sp(12),
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1009,7 +1081,7 @@ fun ProductCard(
                             Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(
                                     text = "₹${"%.0f".format(product.price)}",
-                                    fontSize = spec.sp(17),
+                                    fontSize = spec.sp(16.5f),
                                     fontWeight = FontWeight.Black,
                                     color = iCaseRed,
                                     maxLines = 1,
@@ -1018,8 +1090,8 @@ fun ProductCard(
                                 if (product.originalPrice > product.price) {
                                     Text(
                                         text = "₹${"%.0f".format(product.originalPrice)}",
-                                        fontSize = spec.sp(12),
-                                        color = Color.Gray,
+                                        fontSize = spec.sp(11.5f),
+                                        color = Color(0xFF94A3B8),
                                         textDecoration = TextDecoration.LineThrough,
                                         maxLines = 1,
                                         softWrap = false
@@ -1033,10 +1105,10 @@ fun ProductCard(
                                 onClick = onAddToCart,
                                 enabled = product.inStock,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = iCaseRed,
+                                    containerColor = iCaseNavy,
                                     disabledContainerColor = Color(0xFFCBD5E1)
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .heightIn(min = 38.dp)
@@ -1045,12 +1117,12 @@ fun ProductCard(
                                 Icon(
                                     imageVector = Icons.Default.ShoppingCart,
                                     contentDescription = "Add",
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (product.inStock) "Add" else "Sold Out",
-                                    fontSize = spec.sp(12.5f),
+                                    fontSize = spec.sp(12),
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false,
@@ -1087,9 +1159,10 @@ fun CustomerSupportCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("customer_support_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        border = BorderStroke(1.dp, BorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(spec.cardPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1334,7 +1407,7 @@ fun BrandFooterBanner(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = iCaseNavy,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
             Column(

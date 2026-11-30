@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +28,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -67,11 +71,15 @@ import com.example.data.TrackingResult
 import com.example.ui.AppViewModel
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
+import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import com.example.ui.theme.iCaseRedLight
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,6 +98,8 @@ fun TrackOrderScreen(
     val trackingResult by viewModel.trackingResult.collectAsState()
     val isSearching by viewModel.isSearchingTracking.collectAsState()
     val customerProfile by viewModel.customerProfile.collectAsState()
+    val myOrders by viewModel.myOrders.collectAsState()
+    val myRepairs by viewModel.myRepairs.collectAsState()
     var reviewRefToLaunch by remember { mutableStateOf<String?>(null) }
     var reviewSubmittedBanner by remember { mutableStateOf<String?>(null) }
 
@@ -114,31 +124,45 @@ fun TrackOrderScreen(
                 color = Color.White,
                 shadowElevation = 2.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { viewModel.navigateBack() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = iCaseNavy,
-                            modifier = Modifier.size(24.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { viewModel.navigateBack() },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfaceSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = iCaseNavy,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Track Order & Pickup",
+                            fontSize = spec.sp(18),
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseNavy,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Track Order",
-                        fontSize = spec.sp(18),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    HorizontalDivider(color = BorderLight, thickness = 1.dp)
                 }
             }
         }
@@ -150,9 +174,10 @@ fun TrackOrderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(spec.horizontalPadding),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, BorderLight),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                 ) {
                     Column(modifier = Modifier.padding(spec.cardPadding)) {
                         Text(
@@ -322,51 +347,200 @@ fun TrackOrderScreen(
                 }
             }
             null -> {
-                item {
-                    ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = spec.horizontalPadding),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(14.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                        ) {
-                            Column(
+                if (myOrders.isNotEmpty()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight),
+                                shape = RoundedCornerShape(16.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF1F5F9)),
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    modifier = Modifier.padding(spec.cardPadding),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = null,
-                                        tint = iCaseNavy,
-                                        modifier = Modifier.size(28.dp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.LocalShipping,
+                                            contentDescription = null,
+                                            tint = iCaseBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Recent Product Orders",
+                                            fontSize = spec.sp(15),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseNavy
+                                        )
+                                    }
+                                    myOrders.take(4).forEach { order ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SurfaceSubtle)
+                                                .clickable {
+                                                    searchId = order.id
+                                                    viewModel.searchTracking(order.id)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "#${order.id}",
+                                                    fontSize = spec.sp(13),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = iCaseNavy
+                                                )
+                                                Text(
+                                                    text = "₹${"%,.0f".format(order.totalAmount)} • ${order.status}",
+                                                    fontSize = spec.sp(11.5f),
+                                                    color = Color(0xFF64748B)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Track →",
+                                                fontSize = spec.sp(12),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseRed
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (myRepairs.isNotEmpty()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight),
+                                shape = RoundedCornerShape(16.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(spec.cardPadding),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Build,
+                                            contentDescription = null,
+                                            tint = iCaseRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Recent Repair Bookings",
+                                            fontSize = spec.sp(15),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseNavy
+                                        )
+                                    }
+                                    myRepairs.take(4).forEach { repair ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SurfaceSubtle)
+                                                .clickable {
+                                                    searchId = repair.id
+                                                    viewModel.searchTracking(repair.id)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "#${repair.id} • ${repair.brandName} ${repair.modelName}",
+                                                    fontSize = spec.sp(13),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = iCaseNavy,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${repair.preferredDate} • ${repair.status}",
+                                                    fontSize = spec.sp(11.5f),
+                                                    color = Color(0xFF64748B)
+                                                )
+                                            }
+                                            Text(
+                                                text = "Track →",
+                                                fontSize = spec.sp(12),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseBlue
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (myOrders.isEmpty() && myRepairs.isEmpty()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spec.horizontalPadding),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight),
+                                shape = RoundedCornerShape(16.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFF1F5F9)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = iCaseNavy,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Text(
+                                        text = "Track Your Order or Repair",
+                                        fontSize = spec.sp(17),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseNavy,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Enter your Order ID or Repair Booking ID above and tap search to view live tracking details.",
+                                        fontSize = spec.sp(14),
+                                        color = Color(0xFF64748B),
+                                        textAlign = TextAlign.Center
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Text(
-                                    text = "Track Your Order or Repair",
-                                    fontSize = spec.sp(17),
-                                    fontWeight = FontWeight.Bold,
-                                    color = iCaseNavy,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Enter your Order ID or Repair Booking ID above and tap search to view live tracking details.",
-                                    fontSize = spec.sp(14),
-                                    color = Color(0xFF64748B),
-                                    textAlign = TextAlign.Center
-                                )
                             }
                         }
                     }
@@ -399,11 +573,11 @@ fun Screen9ProductOrderCard(
     onWriteReview: (() -> Unit)? = null
 ) {
     val spec = LocalResponsiveSpec.current
-    val steps = listOf("Order Placed", "Packed", "Out for Delivery", "Delivered")
+    val steps = listOf("Order Received", "Processing", "Out for Delivery", "Delivered")
     val currentStepIndex = when (order.status) {
-        "Delivered" -> 3
+        "Delivered", "Completed" -> 3
         "Out for Delivery" -> 2
-        "Processing" -> 1
+        "Processing", "Packed" -> 1
         else -> 0
     }
 
@@ -420,9 +594,23 @@ fun Screen9ProductOrderCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, BorderLight),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(spec.cardPadding)) {
+                Surface(
+                    color = iCaseLightBlue,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "PRODUCT ORDER STATUS",
+                        fontSize = spec.sp(10),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = iCaseBlue,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -520,20 +708,38 @@ fun Screen9ProductOrderCard(
                     }
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFFE2E8F0))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = BorderLight)
 
                 Text(
                     text = "Items: ${items.joinToString(", ") { "${it.quantity}x ${it.productName}" }}",
                     fontSize = spec.sp(13),
+                    fontWeight = FontWeight.Medium,
                     color = Color(0xFF334155)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Total Paid: ₹${"%,.0f".format(order.totalAmount)} (${if (order.deliveryType == "ONE_HOUR") "⚡ 1-Hour" else "Standard"})",
+                    text = "Total Amount: ₹${"%,.0f".format(order.totalAmount)} (${if (order.deliveryType == "ONE_HOUR") "⚡ Express 1-Hour" else "Standard Home Delivery"})",
                     fontSize = spec.sp(13),
                     fontWeight = FontWeight.Bold,
                     color = iCaseRed
                 )
+                if (order.deliveryAddress.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Delivery Address: ${order.deliveryAddress}",
+                        fontSize = spec.sp(12),
+                        color = Color(0xFF475569)
+                    )
+                }
+                if (order.statusNotes.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Update Note: ${order.statusNotes}",
+                        fontSize = spec.sp(12),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iCaseNavy
+                    )
+                }
             }
         }
 
@@ -627,9 +833,23 @@ fun Screen9RepairBookingCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, BorderLight),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(spec.cardPadding)) {
+                Surface(
+                    color = iCaseRedLight,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "REPAIR & PICKUP STATUS",
+                        fontSize = spec.sp(10),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = iCaseRed,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -714,13 +934,20 @@ fun Screen9RepairBookingCard(
                     }
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFFE2E8F0))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = BorderLight)
 
                 Text(
                     text = "Reported Issues: ${complaints.joinToString(", ")}",
-                    fontSize = spec.sp(12),
+                    fontSize = spec.sp(12.5f),
                     fontWeight = FontWeight.SemiBold,
                     color = iCaseRed
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Pickup Slot: ${repair.preferredDate} • ${repair.preferredTimeSlot}",
+                    fontSize = spec.sp(12.5f),
+                    fontWeight = FontWeight.Medium,
+                    color = iCaseNavy
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -728,6 +955,15 @@ fun Screen9RepairBookingCard(
                     fontSize = spec.sp(12),
                     color = Color(0xFF475569)
                 )
+                if (repair.adminNotes.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Technician Note: ${repair.adminNotes}",
+                        fontSize = spec.sp(12),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iCaseBlue
+                    )
+                }
 
                 if (onWriteReview != null && ReviewEligibilityHelper.isRepairCompleted(repair.status)) {
                     Spacer(modifier = Modifier.height(14.dp))

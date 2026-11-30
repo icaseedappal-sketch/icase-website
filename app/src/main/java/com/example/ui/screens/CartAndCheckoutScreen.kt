@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,8 +88,10 @@ import com.example.data.OrderEntity
 import com.example.ui.AppViewModel
 import com.example.ui.components.ProfileDetailsDialog
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseLightBlue
@@ -301,53 +305,72 @@ fun CartAndCheckoutScreen(
                     color = Color.White,
                     shadowElevation = 2.dp
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                                )
-                            )
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                    )
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            IconButton(
-                                onClick = onContinueShopping,
-                                modifier = Modifier.size(48.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = iCaseNavy,
-                                    modifier = Modifier.size(24.dp)
+                                IconButton(
+                                    onClick = onContinueShopping,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(SurfaceSubtle),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = iCaseNavy,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "My Cart (${cartItems.sumOf { it.quantity }})",
+                                    fontSize = spec.sp(18),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseNavy
                                 )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "My Cart",
-                                fontSize = spec.sp(18),
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseNavy
-                            )
-                        }
 
-                        IconButton(
-                            onClick = { showClearDialog = true },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Clear Cart",
-                                tint = iCaseNavy,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            IconButton(
+                                onClick = { showClearDialog = true },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(SurfaceSubtle),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Clear Cart",
+                                        tint = iCaseNavy,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
                         }
+                        HorizontalDivider(color = BorderLight, thickness = 1.dp)
                     }
                 }
             }
@@ -376,6 +399,7 @@ fun CartAndCheckoutScreen(
                             .padding(horizontal = spec.horizontalPadding),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, BorderLight),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
@@ -474,35 +498,46 @@ fun CartAndCheckoutScreen(
                     color = Color.White,
                     shadowElevation = 2.dp
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                    )
                                 )
-                            )
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { isCheckoutStep = false },
-                            modifier = Modifier.size(48.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Cart",
-                                tint = iCaseNavy,
-                                modifier = Modifier.size(24.dp)
+                            IconButton(
+                                onClick = { isCheckoutStep = false },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(SurfaceSubtle),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back to Cart",
+                                        tint = iCaseNavy,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Checkout",
+                                fontSize = spec.sp(18),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseNavy
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Checkout",
-                            fontSize = spec.sp(18),
-                            fontWeight = FontWeight.Bold,
-                            color = iCaseNavy
-                        )
+                        HorizontalDivider(color = BorderLight, thickness = 1.dp)
                     }
                 }
             }
@@ -609,6 +644,7 @@ fun CartAndCheckoutScreen(
                             .padding(horizontal = spec.horizontalPadding),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, BorderLight),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
@@ -718,6 +754,7 @@ fun CartAndCheckoutScreen(
                             .padding(horizontal = spec.horizontalPadding),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, BorderLight),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
@@ -829,6 +866,7 @@ fun CartAndCheckoutScreen(
                             .padding(horizontal = spec.horizontalPadding),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, BorderLight),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
@@ -948,9 +986,25 @@ fun CartAndCheckoutScreen(
                             .padding(horizontal = spec.horizontalPadding),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, BorderLight),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
+                            Text(
+                                text = "Order Summary (${cartItems.sumOf { it.quantity }} items)",
+                                fontSize = spec.sp(15),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseNavy
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = cartItems.joinToString(", ") { "${it.quantity}× ${it.product.name}" },
+                                fontSize = spec.sp(12.5f),
+                                color = Color(0xFF475569),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -971,7 +1025,24 @@ fun CartAndCheckoutScreen(
                                     color = if (deliveryFee == 0.0) iCaseGreen else iCaseNavy
                                 )
                             }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = Color(0xFFE2E8F0))
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Payment Method", fontSize = spec.sp(13), color = Color.Gray)
+                                Text(
+                                    text = when (selectedPaymentMethod) {
+                                        "UPI" -> "UPI"
+                                        "CARD" -> "Card Payment"
+                                        else -> "Cash on Delivery"
+                                    },
+                                    fontSize = spec.sp(13),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iCaseNavy
+                                )
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = BorderLight)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -992,6 +1063,7 @@ fun CartAndCheckoutScreen(
                     Box(modifier = Modifier.padding(horizontal = spec.horizontalPadding)) {
                         Button(
                             onClick = {
+                                if (isPlacingOrder) return@Button
                                 val phoneDigits = customerPhone.filter { it.isDigit() }
                                 if (
                                     customerName.isBlank() ||
@@ -1029,14 +1101,31 @@ fun CartAndCheckoutScreen(
                                 .heightIn(min = 52.dp)
                                 .testTag("place_order_button")
                         ) {
-                            Text(
-                                text = if (isStoreOnline) "Place Order • ₹${"%,.0f".format(total)} →" else "Store Currently Paused",
-                                fontSize = spec.sp(16),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            if (isPlacingOrder) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Placing Order...",
+                                    fontSize = spec.sp(16),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            } else {
+                                Text(
+                                    text = if (isStoreOnline) "Place Order • ₹${"%,.0f".format(total)} →" else "Store Currently Paused",
+                                    fontSize = spec.sp(16),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -1060,6 +1149,7 @@ fun Screen7CartItemRow(
             .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         BoxWithConstraints(
@@ -1198,8 +1288,8 @@ private fun CartQuantityStepper(
             .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(20.dp))
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        IconButton(onClick = onDecrease, modifier = Modifier.size(34.dp)) {
-            Icon(imageVector = Icons.Default.Remove, contentDescription = "Minus", modifier = Modifier.size(15.dp))
+        IconButton(onClick = onDecrease, modifier = Modifier.size(44.dp)) {
+            Icon(imageVector = Icons.Default.Remove, contentDescription = "Minus", modifier = Modifier.size(16.dp))
         }
         Text(
             text = "$quantity",
@@ -1208,8 +1298,8 @@ private fun CartQuantityStepper(
             color = iCaseNavy,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
-        IconButton(onClick = onIncrease, modifier = Modifier.size(34.dp)) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Plus", modifier = Modifier.size(15.dp))
+        IconButton(onClick = onIncrease, modifier = Modifier.size(44.dp)) {
+            Icon(imageVector = Icons.Default.Add, contentDescription = "Plus", modifier = Modifier.size(16.dp))
         }
     }
 }

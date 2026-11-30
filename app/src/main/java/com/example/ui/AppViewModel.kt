@@ -294,19 +294,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         deliveryFee: Double,
         onSuccess: (OrderEntity) -> Unit
     ) {
+        if (isPlacingOrder.value) return
+        isPlacingOrder.value = true
         viewModelScope.launch {
-            isPlacingOrder.value = true
-            val order = repository.placeOrder(
-                customerName,
-                customerPhone,
-                whatsappNumber,
-                deliveryAddress,
-                deliveryType,
-                deliveryFee
-            )
-            lastPlacedOrder.value = order
-            isPlacingOrder.value = false
-            onSuccess(order)
+            try {
+                val order = repository.placeOrder(
+                    customerName,
+                    customerPhone,
+                    whatsappNumber,
+                    deliveryAddress,
+                    deliveryType,
+                    deliveryFee
+                )
+                lastPlacedOrder.value = order
+                onSuccess(order)
+            } finally {
+                isPlacingOrder.value = false
+            }
         }
     }
 
@@ -328,24 +332,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         preferredTimeSlot: String,
         onSuccess: (RepairBookingEntity) -> Unit
     ) {
+        if (isBookingRepair.value) return
+        isBookingRepair.value = true
         viewModelScope.launch {
-            isBookingRepair.value = true
-            val booking = repository.bookRepair(
-                brandName,
-                modelName,
-                complaints,
-                description,
-                photoUri,
-                pickupAddress,
-                customerName,
-                phoneNumber,
-                whatsappNumber,
-                preferredDate,
-                preferredTimeSlot
-            )
-            lastBookedRepair.value = booking
-            isBookingRepair.value = false
-            onSuccess(booking)
+            try {
+                val booking = repository.bookRepair(
+                    brandName,
+                    modelName,
+                    complaints,
+                    description,
+                    photoUri,
+                    pickupAddress,
+                    customerName,
+                    phoneNumber,
+                    whatsappNumber,
+                    preferredDate,
+                    preferredTimeSlot
+                )
+                lastBookedRepair.value = booking
+                onSuccess(booking)
+            } finally {
+                isBookingRepair.value = false
+            }
         }
     }
 

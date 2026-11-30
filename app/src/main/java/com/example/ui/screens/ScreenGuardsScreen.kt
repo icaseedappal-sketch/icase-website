@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,14 +15,17 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
@@ -40,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,10 +59,13 @@ import com.example.ui.components.InstallationOptionCard
 import com.example.ui.components.PouchesFinderCard
 import com.example.ui.components.TemperedGlassFinderCard
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import com.example.ui.theme.iCaseRedLight
 import kotlinx.coroutines.launch
 
 @Composable
@@ -119,71 +127,91 @@ fun ScreenGuardsScreen(
                 color = Color.White,
                 shadowElevation = 2.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                            )
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("guards_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = iCaseNavy,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Text(
-                            text = "Tempered Glass & Lens",
-                            fontSize = spec.sp(18.5f),
-                            fontWeight = FontWeight.Bold,
-                            color = iCaseNavy,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onCartClick,
                         modifier = Modifier
-                            .size(48.dp)
-                            .testTag("guards_cart_button")
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        BadgedBox(
-                            badge = {
-                                if (totalCartCount > 0) {
-                                    Badge(
-                                        containerColor = iCaseRed,
-                                        contentColor = Color.White
-                                    ) {
-                                        Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("guards_back_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(SurfaceSubtle),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = iCaseNavy,
+                                        modifier = Modifier.size(21.dp)
+                                    )
                                 }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ShoppingCart,
-                                contentDescription = "Cart",
-                                tint = iCaseNavy,
-                                modifier = Modifier.size(24.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Screen Guards, Lens & Cases",
+                                fontSize = spec.sp(18),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseNavy,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        IconButton(
+                            onClick = onCartClick,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("guards_cart_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (totalCartCount > 0) {
+                                        Badge(
+                                            containerColor = iCaseRed,
+                                            contentColor = Color.White
+                                        ) {
+                                            Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ShoppingCart,
+                                        contentDescription = "Cart",
+                                        tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
+                    HorizontalDivider(color = BorderLight, thickness = 1.dp)
                 }
             }
 

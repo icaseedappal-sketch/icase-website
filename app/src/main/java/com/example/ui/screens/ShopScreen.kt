@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,20 +28,27 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ElectricalServices
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
@@ -54,9 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,11 +84,15 @@ import com.example.ui.components.ProductCard
 import com.example.ui.components.VerifiedPublicReviewsSection
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseGold
 import com.example.ui.theme.iCaseNavy
+import com.example.ui.theme.iCaseNavyElevated
 import com.example.ui.theme.iCaseRed
+import com.example.ui.theme.iCaseRedLight
 import kotlinx.coroutines.launch
 
 data class CategoryItem(
@@ -85,6 +102,7 @@ data class CategoryItem(
     val bgColor: Color
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShopScreen(
     viewModel: AppViewModel,
@@ -108,6 +126,7 @@ fun ShopScreen(
     val totalCartCount = cartItems.sumOf { it.quantity }
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedBrand by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var showReviewDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -125,7 +144,12 @@ fun ShopScreen(
     val displayedProducts = allProducts.filter { prod ->
         val matchesCategory = if (selectedCategory == "All") true else prod.category.equals(selectedCategory, ignoreCase = true)
         val matchesBrand = if (selectedBrand == null) true else prod.name.contains(selectedBrand!!, ignoreCase = true) || prod.description.contains(selectedBrand!!, ignoreCase = true)
-        matchesCategory && matchesBrand
+        val matchesSearch = if (searchQuery.isBlank()) true else {
+            prod.name.contains(searchQuery, ignoreCase = true) ||
+                prod.description.contains(searchQuery, ignoreCase = true) ||
+                prod.category.contains(searchQuery, ignoreCase = true)
+        }
+        matchesCategory && matchesBrand && matchesSearch
     }
 
     Column(
@@ -140,71 +164,100 @@ fun ShopScreen(
             color = Color.White,
             shadowElevation = 2.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                        )
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("categories_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = iCaseNavy,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Text(
-                        text = if (selectedCategory == "All") "Shop Accessories" else selectedCategory,
-                        fontSize = spec.sp(18.5f),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                IconButton(
-                    onClick = onCartClick,
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("categories_cart_button")
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                            )
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    BadgedBox(
-                        badge = {
-                            if (totalCartCount > 0) {
-                                Badge(
-                                    containerColor = iCaseRed,
-                                    contentColor = Color.White
-                                ) {
-                                    Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("categories_back_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfaceSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = iCaseNavy,
+                                    modifier = Modifier.size(21.dp)
+                                )
                             }
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (selectedCategory == "All") "Shop Accessories" else selectedCategory,
+                                fontSize = spec.sp(18),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseNavy,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${displayedProducts.size} genuine items available",
+                                fontSize = spec.sp(11.5f),
+                                color = Color(0xFF64748B),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onCartClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("categories_cart_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ShoppingCart,
-                            contentDescription = "Cart",
-                            tint = iCaseNavy,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        BadgedBox(
+                            badge = {
+                                if (totalCartCount > 0) {
+                                    Badge(
+                                        containerColor = iCaseRed,
+                                        contentColor = Color.White
+                                    ) {
+                                        Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ShoppingCart,
+                                    contentDescription = "Cart",
+                                    tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
                     }
                 }
+                HorizontalDivider(color = BorderLight, thickness = 1.dp)
             }
         }
 
@@ -212,14 +265,98 @@ fun ShopScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = if (spec.useNavRail) 24.dp else 96.dp)
         ) {
+            // Inline Shop Search Pill
+            item {
+                ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spec.horizontalPadding, vertical = 10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color.White,
+                            border = BorderStroke(
+                                width = if (searchQuery.isNotBlank()) 1.5.dp else 1.dp,
+                                color = if (searchQuery.isNotBlank()) iCaseRed else BorderLight
+                            ),
+                            shadowElevation = 1.5.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search Shop",
+                                    tint = if (searchQuery.isNotBlank()) iCaseRed else Color(0xFF64748B),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search in ${if (selectedCategory == "All") "all categories" else selectedCategory}...",
+                                            fontSize = spec.sp(13.5f),
+                                            color = Color(0xFF94A3B8),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            fontSize = spec.sp(14),
+                                            fontWeight = FontWeight.Medium,
+                                            color = iCaseNavy
+                                        ),
+                                        cursorBrush = SolidColor(iCaseRed),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("shop_search_input")
+                                    )
+                                }
+                                if (searchQuery.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear search",
+                                            tint = Color(0xFF64748B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Adaptive Categories Grid (2 cols on phones, 3 cols on tablets)
             item {
                 ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                    Column(modifier = Modifier.padding(spec.horizontalPadding)) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = spec.horizontalPadding,
+                            vertical = 6.dp
+                        )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 12.dp),
+                                .padding(bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -230,7 +367,7 @@ fun ShopScreen(
                                 color = iCaseNavy,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (selectedCategory != "All" || selectedBrand != null) {
+                            if (selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank()) {
                                 Text(
                                     text = "Reset Filter",
                                     fontSize = spec.sp(13),
@@ -242,6 +379,7 @@ fun ShopScreen(
                                         .clickable {
                                             selectedCategory = "All"
                                             selectedBrand = null
+                                            searchQuery = ""
                                         }
                                         .padding(4.dp)
                                 )
@@ -257,51 +395,77 @@ fun ShopScreen(
                             ) {
                                 rowCats.forEach { cat ->
                                     val isSelected = selectedCategory == cat.name
+                                    val catCount = remember(allProducts, cat.name) {
+                                        allProducts.count { it.category.equals(cat.name, ignoreCase = true) }
+                                    }
                                     Card(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 92.dp)
+                                            .heightIn(min = 98.dp)
                                             .clickable {
                                                 selectedCategory = if (selectedCategory == cat.name) "All" else cat.name
                                             }
                                             .testTag("category_card_${cat.name.lowercase().replace(" ", "_")}"),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         colors = CardDefaults.cardColors(
                                             containerColor = if (isSelected) iCaseNavy else Color.White
                                         ),
-                                        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.dp)
+                                        border = BorderStroke(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) iCaseNavy else BorderLight
+                                        ),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.5.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) Color.White.copy(alpha = 0.2f) else cat.bgColor),
-                                                contentAlignment = Alignment.Center
-                                            ) {
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            if (isSelected) {
                                                 Icon(
-                                                    imageVector = cat.icon,
-                                                    contentDescription = cat.name,
-                                                    tint = if (isSelected) Color.White else cat.iconColor,
-                                                    modifier = Modifier.size(22.dp)
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = "Selected",
+                                                    tint = iCaseGold,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(8.dp)
+                                                        .size(16.dp)
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = cat.name,
-                                                fontSize = spec.sp(12.5f),
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) Color.White else iCaseNavy,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                                verticalArrangement = Arrangement.Center,
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(42.dp)
+                                                        .clip(RoundedCornerShape(13.dp))
+                                                        .background(if (isSelected) Color.White.copy(alpha = 0.16f) else cat.bgColor),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = cat.icon,
+                                                        contentDescription = cat.name,
+                                                        tint = if (isSelected) Color.White else cat.iconColor,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(7.dp))
+                                                Text(
+                                                    text = cat.name,
+                                                    fontSize = spec.sp(12.5f),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isSelected) Color.White else iCaseNavy,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Text(
+                                                    text = "$catCount items",
+                                                    fontSize = spec.sp(10.5f),
+                                                    color = if (isSelected) Color(0xFFCBD5E1) else Color(0xFF64748B),
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -320,11 +484,12 @@ fun ShopScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
+                            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
                             .clickable { onOpenScreenGuards() }
                             .testTag("shop_open_guards_banner"),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, iCaseRed.copy(alpha = 0.28f)),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Row(
@@ -335,9 +500,9 @@ fun ShopScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFFFECEE)),
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(iCaseRedLight),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -350,13 +515,13 @@ fun ShopScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Tempered Glass & Camera Lens",
+                                    text = "Tempered Glass, Lens & Pouches",
                                     fontSize = spec.sp(15),
                                     fontWeight = FontWeight.Bold,
                                     color = iCaseNavy
                                 )
                                 Text(
-                                    text = "Find exact Screen Guards & Camera Lens Protection →",
+                                    text = "Pick exact phone model & protection type →",
                                     fontSize = spec.sp(12),
                                     color = iCaseRed,
                                     fontWeight = FontWeight.SemiBold
@@ -410,10 +575,11 @@ fun ShopScreen(
                                             selectedBrand = if (selectedBrand == brand) null else brand
                                         }
                                         .testTag("brand_chip_$brand"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = if (isSelected) iCaseRed else Color.White
                                     ),
+                                    border = BorderStroke(1.dp, if (isSelected) iCaseRed else BorderLight),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                                 ) {
                                     Box(
@@ -436,61 +602,84 @@ fun ShopScreen(
                 }
             }
 
-            // Best Quality Best Price Banner
+            // Best Quality Best Price Banner with Trust Badges
             item {
                 ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = spec.horizontalPadding, vertical = 14.dp),
-                        shape = RoundedCornerShape(16.dp),
+                            .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = iCaseNavy),
                         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(spec.cardPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(iCaseNavy, iCaseNavyElevated)
+                                    )
+                                )
+                                .padding(spec.cardPadding)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Best Quality",
-                                    fontSize = spec.sp(20),
-                                    fontWeight = FontWeight.Black,
-                                    color = iCaseGold
-                                )
-                                Text(
-                                    text = "Best Price",
-                                    fontSize = spec.sp(18),
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "100% Genuine Mobile Accessories in Edappal",
-                                    fontSize = spec.sp(12),
-                                    color = Color(0xFFBAC7D5),
-                                    lineHeight = spec.sp(17)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = "Crown",
-                                    tint = iCaseGold,
-                                    modifier = Modifier.size(32.dp)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Best Quality • Best Price",
+                                        fontSize = spec.sp(18.5f),
+                                        fontWeight = FontWeight.Black,
+                                        color = iCaseGold
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "100% Genuine Mobile Accessories in Edappal",
+                                        fontSize = spec.sp(12),
+                                        color = Color(0xFFD6E0EC),
+                                        lineHeight = spec.sp(17)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(iCaseRed.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = "Crown",
+                                        tint = iCaseGold,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("100% Genuine", "6-Mo Warranty", "1-Hr Local Delivery").forEach { tag ->
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            fontSize = spec.sp(10.5f),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -520,45 +709,96 @@ fun ShopScreen(
                         Text(
                             text = "${displayedProducts.size} items",
                             fontSize = spec.sp(13),
-                            color = Color.Gray
+                            color = Color(0xFF64748B),
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
             }
 
-            // Adaptive Multi-Column Products Grid
-            items(displayedProducts.chunked(spec.gridColumns)) { row ->
-                ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (spec.isCompactSmall) 8.dp else 12.dp)
-                    ) {
-                        row.forEach { prod ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                val ratingSummary = remember(publicProductReviews, prod.id, prod.name) {
-                                    ReviewRatingHelper.summarizeProductRating(
-                                        publicProductReviews,
-                                        prod.id,
-                                        prod.name
-                                    )
-                                }
-                                ProductCard(
-                                    product = prod,
-                                    ratingSummary = ratingSummary,
-                                    onClick = { onProductClick(prod) },
-                                    onAddToCart = {
-                                        viewModel.addToCart(prod)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Added ${prod.name} to cart")
-                                        }
-                                    }
+            if (displayedProducts.isEmpty()) {
+                item {
+                    ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spec.horizontalPadding, vertical = 8.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, BorderLight)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No matching products found",
+                                    fontSize = spec.sp(15.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseNavy,
+                                    textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Try resetting your category, brand, or search filter.",
+                                    fontSize = spec.sp(12.5f),
+                                    color = Color(0xFF64748B),
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        selectedCategory = "All"
+                                        selectedBrand = null
+                                        searchQuery = ""
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.heightIn(min = 44.dp)
+                                ) {
+                                    Text("Show All Products", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                        repeat(spec.gridColumns - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            } else {
+                // Adaptive Multi-Column Products Grid
+                items(displayedProducts.chunked(spec.gridColumns)) { row ->
+                    ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (spec.isCompactSmall) 8.dp else 12.dp)
+                        ) {
+                            row.forEach { prod ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    val ratingSummary = remember(publicProductReviews, prod.id, prod.name) {
+                                        ReviewRatingHelper.summarizeProductRating(
+                                            publicProductReviews,
+                                            prod.id,
+                                            prod.name
+                                        )
+                                    }
+                                    ProductCard(
+                                        product = prod,
+                                        ratingSummary = ratingSummary,
+                                        onClick = { onProductClick(prod) },
+                                        onAddToCart = {
+                                            viewModel.addToCart(prod)
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Added ${prod.name} to cart")
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            repeat(spec.gridColumns - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }

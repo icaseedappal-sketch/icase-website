@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
@@ -33,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,11 +53,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DeviceCatalog
-import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import com.example.ui.theme.iCaseRedLight
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,14 +71,15 @@ fun SearchableDeviceSelector(
 ) {
     val spec = LocalResponsiveSpec.current
     var showModelPickerDialog by remember { mutableStateOf(false) }
+    var showManualModelInput by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "Select Brand",
-            fontSize = spec.sp(12),
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF475569)
+            fontSize = spec.sp(12.5f),
+            fontWeight = FontWeight.Bold,
+            color = iCaseNavy
         )
         Spacer(modifier = Modifier.height(6.dp))
 
@@ -82,15 +88,22 @@ fun SearchableDeviceSelector(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            DeviceCatalog.majorBrands.forEach { brand ->
+            (DeviceCatalog.majorBrands + "Other").forEach { brand ->
                 val isSelected = selectedBrand.equals(brand, ignoreCase = true)
                 FilterChip(
                     selected = isSelected,
                     onClick = {
-                        val nextModel = if (isSelected) selectedModel else ""
-                        onDeviceSelected(brand, nextModel)
-                        searchQuery = ""
-                        showModelPickerDialog = true
+                        if (brand == "Other") {
+                            onDeviceSelected("Other", if (selectedBrand == "Other") selectedModel else "")
+                            showManualModelInput = true
+                        } else {
+                            val nextModel = if (isSelected) selectedModel else ""
+                            onDeviceSelected(brand, nextModel)
+                            searchQuery = ""
+                            if (!showManualModelInput) {
+                                showModelPickerDialog = true
+                            }
+                        }
                     },
                     label = {
                         Text(
@@ -112,10 +125,16 @@ fun SearchableDeviceSelector(
                         selectedContainerColor = iCaseNavy,
                         selectedLabelColor = Color.White,
                         selectedLeadingIconColor = Color.White,
-                        containerColor = BackgroundLight,
+                        containerColor = SurfaceSubtle,
                         labelColor = iCaseNavy
                     ),
-                    shape = RoundedCornerShape(18.dp),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = BorderLight,
+                        selectedBorderColor = iCaseNavy
+                    ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("device_brand_chip_${brand.lowercase()}")
                 )
             }
@@ -123,35 +142,54 @@ fun SearchableDeviceSelector(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Text(
-            text = "Device Model (Searchable Dropdown)",
-            fontSize = spec.sp(12),
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF475569)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Device Model",
+                fontSize = spec.sp(12.5f),
+                fontWeight = FontWeight.Bold,
+                color = iCaseNavy
+            )
+            Text(
+                text = if (showManualModelInput) "Browse Model List" else "Not listed? Type manually",
+                fontSize = spec.sp(12),
+                fontWeight = FontWeight.Bold,
+                color = iCaseRed,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        showManualModelInput = !showManualModelInput
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("toggle_manual_device_entry")
+            )
+        }
         Spacer(modifier = Modifier.height(6.dp))
 
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .heightIn(min = 54.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable {
                     searchQuery = ""
                     showModelPickerDialog = true
                 }
                 .testTag("repair_device_dropdown_trigger"),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             color = Color(0xFFF8FAFC),
             border = BorderStroke(
-                width = 1.dp,
-                color = if (selectedModel.isNotBlank()) iCaseBlue else Color(0xFFCBD5E1)
+                width = if (selectedModel.isNotBlank()) 1.5.dp else 1.dp,
+                color = if (selectedModel.isNotBlank()) iCaseNavy else Color(0xFFCBD5E1)
             )
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -159,12 +197,20 @@ fun SearchableDeviceSelector(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PhoneAndroid,
-                        contentDescription = null,
-                        tint = if (selectedModel.isNotBlank()) iCaseRed else Color(0xFF64748B),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selectedModel.isNotBlank()) iCaseRedLight else SurfaceSubtle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = null,
+                            tint = if (selectedModel.isNotBlank()) iCaseRed else Color(0xFF64748B),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         if (selectedBrand.isNotBlank() && selectedModel.isNotBlank()) {
@@ -172,24 +218,24 @@ fun SearchableDeviceSelector(
                                 text = selectedBrand,
                                 fontSize = spec.sp(11),
                                 fontWeight = FontWeight.Bold,
-                                color = iCaseBlue
+                                color = iCaseRed
                             )
                             Text(
                                 text = selectedModel,
-                                fontSize = spec.sp(14),
+                                fontSize = spec.sp(14.5f),
                                 fontWeight = FontWeight.Bold,
                                 color = iCaseNavy
                             )
                         } else if (selectedBrand.isNotBlank()) {
                             Text(
                                 text = "Tap to search & choose $selectedBrand model...",
-                                fontSize = spec.sp(14),
+                                fontSize = spec.sp(13.5f),
                                 color = Color(0xFF475569)
                             )
                         } else {
                             Text(
                                 text = "Search & select Brand & Model...",
-                                fontSize = spec.sp(14),
+                                fontSize = spec.sp(13.5f),
                                 color = Color(0xFF64748B)
                             )
                         }
@@ -199,6 +245,39 @@ fun SearchableDeviceSelector(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Open Device Selector",
                     tint = iCaseNavy
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = showManualModelInput) {
+            Column(modifier = Modifier.padding(top = 10.dp)) {
+                OutlinedTextField(
+                    value = selectedModel,
+                    onValueChange = { typedModel ->
+                        val effectiveBrand = selectedBrand.ifBlank { "Other" }
+                        onDeviceSelected(effectiveBrand, typedModel)
+                    },
+                    label = { Text("Enter Your Device Model Manually") },
+                    placeholder = { Text("e.g. Nothing Phone (2a), Pixel 8a, Moto Edge 50") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = iCaseNavy,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = iCaseNavy,
+                        unfocusedBorderColor = BorderLight,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("manual_device_model_input")
                 )
             }
         }

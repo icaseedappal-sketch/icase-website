@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -87,15 +89,18 @@ import com.example.data.ReviewRatingHelper
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
 import com.example.ui.theme.ResponsiveSpec
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGold
 import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import com.example.ui.theme.iCaseRedLight
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -156,65 +161,84 @@ fun ProductDetailScreen(
             color = Color.White,
             shadowElevation = 2.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                        )
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                            )
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("detail_back_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = iCaseNavy,
-                            modifier = Modifier.size(24.dp)
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("detail_back_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SurfaceSubtle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = iCaseNavy,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Product Details",
+                            color = iCaseNavy,
+                            fontSize = spec.sp(18),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Product Details",
-                        color = iCaseNavy,
-                        fontSize = spec.sp(18),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                IconButton(
-                    onClick = {
-                        val added = viewModel.toggleWishlist(liveProduct.id)
-                        scope.launch {
-                            val msg = if (added) "Added ${liveProduct.name} to Wishlist ❤️" else "Removed from Wishlist"
-                            snackbarHostState.showSnackbar(msg)
+                    IconButton(
+                        onClick = {
+                            val added = viewModel.toggleWishlist(liveProduct.id)
+                            scope.launch {
+                                val msg = if (added) "Added ${liveProduct.name} to Wishlist ❤️" else "Removed from Wishlist"
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("detail_wishlist_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isFavorite) iCaseRedLight else SurfaceSubtle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Wishlist",
+                                tint = iCaseRed,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("detail_wishlist_button")
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Wishlist",
-                        tint = iCaseRed,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    }
                 }
+                HorizontalDivider(color = BorderLight, thickness = 1.dp)
             }
         }
 
@@ -389,6 +413,7 @@ private fun ProductHeroImageCard(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -472,7 +497,11 @@ private fun ProductHeroImageCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (liveProduct.inStock) "In Stock" else "Out of Stock",
+                        text = when {
+                            !liveProduct.inStock -> "Out of Stock"
+                            liveProduct.stockCount > 0 -> "In Stock • ${liveProduct.stockCount} left"
+                            else -> "In Stock"
+                        },
                         fontSize = spec.sp(11),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -627,19 +656,26 @@ private fun ProductDetailContentBody(
                         }
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) iCaseNavy else Color(0xFFCBD5E1),
-                                    shape = CircleShape
-                                )
-                                .padding(3.dp)
-                                .clip(CircleShape)
-                                .background(parsedColor)
                                 .clickable { onSelectColor(index) }
-                                .testTag("product_color_option_$index")
-                        )
+                                .testTag("product_color_option_$index"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) iCaseNavy else Color(0xFFCBD5E1),
+                                        shape = CircleShape
+                                    )
+                                    .padding(3.dp)
+                                    .clip(CircleShape)
+                                    .background(parsedColor)
+                            )
+                        }
                     }
                 }
             }
@@ -790,7 +826,8 @@ private fun ProductDetailContentBody(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(1.dp, BorderLight),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(spec.cardPadding)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -941,6 +978,7 @@ private fun ProductReviewsCard(
             .testTag("product_detail_reviews_card"),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
@@ -1222,7 +1260,7 @@ private fun QuantityStepperPill(
     ) {
         IconButton(
             onClick = onDecrease,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(imageVector = Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp))
         }
@@ -1235,7 +1273,7 @@ private fun QuantityStepperPill(
         )
         IconButton(
             onClick = onIncrease,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp))
         }

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -75,8 +77,10 @@ import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.theme.BackgroundLight
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
+import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseNavy
@@ -99,43 +103,57 @@ private fun DedicatedPageTopBar(
         color = Color.White,
         shadowElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag(backTestTag)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = iCaseNavy
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = spec.sp(18),
-                    fontWeight = FontWeight.Bold,
-                    color = iCaseNavy,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag(backTestTag)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceSubtle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = iCaseNavy,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        fontSize = spec.sp(12),
-                        color = Color(0xFF64748B),
+                        text = title,
+                        fontSize = spec.sp(18),
+                        fontWeight = FontWeight.Bold,
+                        color = iCaseNavy,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = spec.sp(12),
+                            color = Color(0xFF64748B),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
+            HorizontalDivider(color = BorderLight, thickness = 1.dp)
         }
     }
 }
@@ -309,9 +327,10 @@ fun MyOrdersScreen(
                                 .fillMaxWidth()
                                 .clickable { onTrackOrder(order.id) }
                                 .testTag("my_order_card_${order.id}"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            border = BorderStroke(1.dp, BorderLight),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                         ) {
                             Column(modifier = Modifier.padding(spec.cardPadding)) {
                                 Row(
@@ -540,9 +559,10 @@ fun MyRepairsScreen(
                                 .fillMaxWidth()
                                 .clickable { onTrackRepair(repair.id) }
                                 .testTag("my_repair_card_${repair.id}"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            border = BorderStroke(1.dp, BorderLight),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                         ) {
                             Column(modifier = Modifier.padding(spec.cardPadding)) {
                                 Row(
@@ -720,9 +740,10 @@ fun MyAddressesScreen(
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            border = BorderStroke(1.dp, BorderLight),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(spec.cardPadding),
@@ -776,9 +797,10 @@ fun MyAddressesScreen(
                 ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        border = BorderStroke(1.dp, BorderLight),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                     ) {
                         Column(modifier = Modifier.padding(spec.cardPadding)) {
                             Text(
@@ -961,9 +983,10 @@ fun WishlistScreen(
                                 .fillMaxWidth()
                                 .clickable { onProductClick(product) }
                                 .testTag("wishlist_item_${product.id}"),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            border = BorderStroke(1.dp, BorderLight),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                         ) {
                             BoxWithConstraints(
                                 modifier = Modifier

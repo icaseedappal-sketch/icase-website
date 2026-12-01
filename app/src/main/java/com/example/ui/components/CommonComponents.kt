@@ -4,11 +4,23 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -117,6 +129,57 @@ import com.example.ui.theme.iCaseNavyElevated
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
 import kotlin.math.roundToInt
+
+/**
+ * Tactile spring press scale modifier that preserves Material ripple feedback and accessibility.
+ */
+fun Modifier.smoothPressClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.975f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "smoothPressScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+fun Modifier.smoothPressScale(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    pressedScale: Float = 0.975f
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "smoothSurfacePressScale"
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
 
 /**
  * The exact iCASE Brand Logo matching all screens in the reference image:
@@ -292,10 +355,20 @@ fun AppTopBar(
                 ) {
                     BadgedBox(
                         badge = {
-                            if (totalCartCount > 0) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = totalCartCount > 0,
+                                enter = scaleIn(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                ) + fadeIn(tween(150)),
+                                exit = scaleOut(tween(140)) + fadeOut(tween(140))
+                            ) {
                                 Badge(
                                     containerColor = iCaseRed,
-                                    contentColor = Color.White
+                                    contentColor = Color.White,
+                                    modifier = Modifier.animateContentSize()
                                 ) {
                                     Text(
                                         text = if (totalCartCount > 99) "99+" else "$totalCartCount",
@@ -307,17 +380,27 @@ fun AppTopBar(
                             }
                         }
                     ) {
+                        val cartBg by animateColorAsState(
+                            targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
+                            animationSpec = tween(220),
+                            label = "topCartBg"
+                        )
+                        val cartTint by animateColorAsState(
+                            targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                            animationSpec = tween(220),
+                            label = "topCartTint"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                                .background(cartBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ShoppingCart,
                                 contentDescription = "Shopping Cart",
-                                tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                tint = cartTint,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -384,8 +467,16 @@ fun AppBottomNav(
                     val isSelected = isScreenSelected(item.screen, currentScreen)
                     val labelColor by animateColorAsState(
                         targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = tween(durationMillis = 200),
                         label = "navLabelColor"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.12f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "navIconScale"
                     )
                     NavigationBarItem(
                         selected = isSelected,
@@ -394,7 +485,12 @@ fun AppBottomNav(
                             Icon(
                                 imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                                 contentDescription = item.label,
-                                modifier = Modifier.size(if (spec.isCompactSmall) 21.dp else 23.dp)
+                                modifier = Modifier
+                                    .size(if (spec.isCompactSmall) 21.dp else 23.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
                             )
                         },
                         label = {
@@ -444,6 +540,14 @@ fun AppNavigationRail(
         Spacer(modifier = Modifier.height(12.dp))
         appNavDestinations.forEach { item ->
             val isSelected = isScreenSelected(item.screen, currentScreen)
+            val iconScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.12f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "railIconScale"
+            )
             NavigationRailItem(
                 selected = isSelected,
                 onClick = { onNavigate(item.screen) },
@@ -451,7 +555,12 @@ fun AppNavigationRail(
                     Icon(
                         imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                         contentDescription = item.label,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
                     )
                 },
                 label = {
@@ -807,7 +916,13 @@ fun ProductCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+            .smoothPressClickable(pressedScale = 0.975f) { onClick() }
             .testTag("product_card_${product.id}"),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),
@@ -1216,7 +1331,7 @@ fun CustomerSupportCard(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFF1F5F9))
-                    .clickable {
+                    .smoothPressClickable(pressedScale = 0.985f) {
                         try {
                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$storePhone"))
                             context.startActivity(intent)
@@ -1275,7 +1390,7 @@ fun CustomerSupportCard(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFE8F9EE))
-                    .clickable {
+                    .smoothPressClickable(pressedScale = 0.985f) {
                         try {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
@@ -1337,7 +1452,7 @@ fun CustomerSupportCard(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFFEE2E2).copy(alpha = 0.6f))
-                    .clickable {
+                    .smoothPressClickable(pressedScale = 0.985f) {
                         try {
                             val intent = Intent(
                                 Intent.ACTION_SENDTO,

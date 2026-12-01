@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +73,7 @@ import com.example.data.ReviewEligibilityHelper
 import com.example.data.TrackingResult
 import com.example.ui.AppViewModel
 import com.example.ui.components.VerifiedReviewDialog
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -384,7 +388,7 @@ fun TrackOrderScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(SurfaceSubtle)
-                                                .clickable {
+                                                .smoothPressClickable(pressedScale = 0.985f) {
                                                     searchId = order.id
                                                     viewModel.searchTracking(order.id)
                                                 }
@@ -456,7 +460,7 @@ fun TrackOrderScreen(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(SurfaceSubtle)
-                                                .clickable {
+                                                .smoothPressClickable(pressedScale = 0.985f) {
                                                     searchId = repair.id
                                                     viewModel.searchTracking(repair.id)
                                                 }
@@ -591,7 +595,9 @@ fun Screen9ProductOrderCard(
             .padding(horizontal = spec.horizontalPadding)
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, BorderLight),
@@ -656,13 +662,23 @@ fun Screen9ProductOrderCard(
                 // Timeline
                 steps.forEachIndexed { index, stepName ->
                     val isCompleted = index <= currentStepIndex
+                    val dotColor by animateColorAsState(
+                        targetValue = if (isCompleted) Color(0xFF10B981) else Color(0xFFE2E8F0),
+                        animationSpec = tween(260),
+                        label = "orderDotColor"
+                    )
+                    val lineColor by animateColorAsState(
+                        targetValue = if (index < currentStepIndex) Color(0xFF10B981) else Color(0xFFE2E8F0),
+                        animationSpec = tween(260),
+                        label = "orderLineColor"
+                    )
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
                                     .size(26.dp)
                                     .clip(CircleShape)
-                                    .background(if (isCompleted) Color(0xFF10B981) else Color(0xFFE2E8F0)),
+                                    .background(dotColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isCompleted) {
@@ -680,7 +696,7 @@ fun Screen9ProductOrderCard(
                                     modifier = Modifier
                                         .width(2.5.dp)
                                         .height(36.dp)
-                                        .background(if (index < currentStepIndex) Color(0xFF10B981) else Color(0xFFE2E8F0))
+                                        .background(lineColor)
                                 )
                             }
                         }

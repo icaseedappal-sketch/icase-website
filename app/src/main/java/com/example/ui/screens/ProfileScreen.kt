@@ -2,6 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,6 +85,7 @@ import com.example.ui.Screen
 import com.example.ui.components.BrandFooterBanner
 import com.example.ui.components.CustomerSupportCard
 import com.example.ui.components.ProfileDetailsDialog
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -307,7 +315,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(Color.White)
-                                    .clickable { showEditProfileDialog = true }
+                                    .smoothPressClickable(pressedScale = 0.96f) { showEditProfileDialog = true }
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .testTag("profile_edit_button"),
                                 verticalAlignment = Alignment.CenterVertically
@@ -332,7 +340,7 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(iCaseRed)
-                                        .clickable { triggerGoogleSignIn() }
+                                        .smoothPressClickable(pressedScale = 0.96f) { triggerGoogleSignIn() }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                         .testTag("profile_google_signin_button"),
                                     verticalAlignment = Alignment.CenterVertically
@@ -555,7 +563,16 @@ fun ProfileScreen(
         }
 
         item {
-            AnimatedVisibility(visible = showSupportCard) {
+            AnimatedVisibility(
+                visible = showSupportCard,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(220)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+            ) {
                 Column {
                     Spacer(modifier = Modifier.height(14.dp))
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
@@ -592,7 +609,7 @@ private fun ProfileStatPill(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable { onClick() }
+            .smoothPressClickable(pressedScale = 0.95f) { onClick() }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -629,7 +646,7 @@ fun ProfileMenuItemRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable { onClick() }
+            .smoothPressClickable(pressedScale = 0.985f) { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

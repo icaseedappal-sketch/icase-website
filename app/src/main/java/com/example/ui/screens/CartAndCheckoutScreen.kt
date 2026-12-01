@@ -1,6 +1,21 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.ui.components.PouchThumbImage
+import com.example.ui.components.smoothPressClickable
 import com.example.data.CartItem
 import com.example.data.GoogleAuthHelper
 import com.example.data.OrderEntity
@@ -288,11 +304,29 @@ fun CartAndCheckoutScreen(
         return
     }
 
-    if (!isCheckoutStep) {
-        // ==========================================
-        // SCREEN 7: MY CART
-        // ==========================================
-        LazyColumn(
+    AnimatedContent(
+        targetState = isCheckoutStep,
+        transitionSpec = {
+            val easing = FastOutSlowInEasing
+            if (targetState) {
+                (slideInHorizontally(tween(260, easing = easing)) { it / 4 } +
+                    fadeIn(tween(220, easing = easing))) togetherWith
+                    (slideOutHorizontally(tween(200, easing = easing)) { -it / 5 } +
+                        fadeOut(tween(170)))
+            } else {
+                (slideInHorizontally(tween(260, easing = easing)) { -it / 4 } +
+                    fadeIn(tween(220, easing = easing))) togetherWith
+                    (slideOutHorizontally(tween(200, easing = easing)) { it / 4 } +
+                        fadeOut(tween(170)))
+            }.using(SizeTransform(clip = false))
+        },
+        label = "cartCheckoutStepTransition"
+    ) { inCheckout ->
+        if (!inCheckout) {
+            // ==========================================
+            // SCREEN 7: MY CART
+            // ==========================================
+            LazyColumn(
             modifier = modifier
                 .fillMaxSize()
                 .background(BackgroundLight)
@@ -481,9 +515,9 @@ fun CartAndCheckoutScreen(
                 }
             }
         }
-    } else {
-        // ==========================================
-        // SCREEN 8: CHECKOUT
+        } else {
+            // ==========================================
+            // SCREEN 8: CHECKOUT
         // ==========================================
         LazyColumn(
             modifier = modifier
@@ -767,13 +801,18 @@ fun CartAndCheckoutScreen(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
+                            val stdDeliveryBg by animateColorAsState(
+                                targetValue = if (selectedDeliveryType == "STANDARD") Color(0xFFFFF1F2) else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "stdDeliveryBg"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selectedDeliveryType == "STANDARD") Color(0xFFFFF1F2) else Color.Transparent)
-                                    .clickable { selectedDeliveryType = "STANDARD" }
+                                    .background(stdDeliveryBg)
+                                    .smoothPressClickable(pressedScale = 0.985f) { selectedDeliveryType = "STANDARD" }
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -813,13 +852,18 @@ fun CartAndCheckoutScreen(
 
                             if (canChooseOneHour) {
                                 Spacer(modifier = Modifier.height(8.dp))
+                                val expressDeliveryBg by animateColorAsState(
+                                    targetValue = if (selectedDeliveryType == "ONE_HOUR") Color(0xFFFFF1F2) else Color.Transparent,
+                                    animationSpec = tween(200),
+                                    label = "expressDeliveryBg"
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selectedDeliveryType == "ONE_HOUR") Color(0xFFFFF1F2) else Color.Transparent)
-                                        .clickable { selectedDeliveryType = "ONE_HOUR" }
+                                        .background(expressDeliveryBg)
+                                        .smoothPressClickable(pressedScale = 0.985f) { selectedDeliveryType = "ONE_HOUR" }
                                         .padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -879,12 +923,18 @@ fun CartAndCheckoutScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
+                            val upiBg by animateColorAsState(
+                                targetValue = if (selectedPaymentMethod == "UPI") Color(0xFFFFF1F2) else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "upiBg"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { selectedPaymentMethod = "UPI" }
+                                    .background(upiBg)
+                                    .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "UPI" }
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -911,12 +961,18 @@ fun CartAndCheckoutScreen(
                                 }
                             }
 
+                            val codBg by animateColorAsState(
+                                targetValue = if (selectedPaymentMethod == "COD") Color(0xFFFFF1F2) else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "codBg"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { selectedPaymentMethod = "COD" }
+                                    .background(codBg)
+                                    .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "COD" }
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -941,12 +997,18 @@ fun CartAndCheckoutScreen(
                                 )
                             }
 
+                            val cardBg by animateColorAsState(
+                                targetValue = if (selectedPaymentMethod == "CARD") Color(0xFFFFF1F2) else Color.Transparent,
+                                animationSpec = tween(200),
+                                label = "cardBg"
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { selectedPaymentMethod = "CARD" }
+                                    .background(cardBg)
+                                    .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "CARD" }
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1132,6 +1194,7 @@ fun CartAndCheckoutScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1146,7 +1209,13 @@ fun Screen7CartItemRow(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),
@@ -1291,13 +1360,27 @@ private fun CartQuantityStepper(
         IconButton(onClick = onDecrease, modifier = Modifier.size(44.dp)) {
             Icon(imageVector = Icons.Default.Remove, contentDescription = "Minus", modifier = Modifier.size(16.dp))
         }
-        Text(
-            text = "$quantity",
-            fontSize = spec.sp(14),
-            fontWeight = FontWeight.Bold,
-            color = iCaseNavy,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
+        AnimatedContent(
+            targetState = quantity,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    (slideInVertically(tween(150)) { it / 2 } + fadeIn(tween(150))) togetherWith
+                        (slideOutVertically(tween(120)) { -it / 2 } + fadeOut(tween(120)))
+                } else {
+                    (slideInVertically(tween(150)) { -it / 2 } + fadeIn(tween(150))) togetherWith
+                        (slideOutVertically(tween(120)) { it / 2 } + fadeOut(tween(120)))
+                }
+            },
+            label = "cartQtyStep"
+        ) { qty ->
+            Text(
+                text = "$qty",
+                fontSize = spec.sp(14),
+                fontWeight = FontWeight.Bold,
+                color = iCaseNavy,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+        }
         IconButton(onClick = onIncrease, modifier = Modifier.size(44.dp)) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "Plus", modifier = Modifier.size(16.dp))
         }

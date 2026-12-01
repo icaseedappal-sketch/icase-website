@@ -1,5 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +94,7 @@ import com.example.ui.components.CustomerSupportCard
 import com.example.ui.components.ProductCard
 import com.example.ui.components.VerifiedPublicReviewsSection
 import com.example.ui.components.VerifiedReviewDialog
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -230,27 +242,42 @@ fun ShopScreen(
                     ) {
                         BadgedBox(
                             badge = {
-                                if (totalCartCount > 0) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = totalCartCount > 0,
+                                    enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(tween(150)),
+                                    exit = scaleOut(tween(130)) + fadeOut(tween(130))
+                                ) {
                                     Badge(
                                         containerColor = iCaseRed,
-                                        contentColor = Color.White
+                                        contentColor = Color.White,
+                                        modifier = Modifier.animateContentSize()
                                     ) {
                                         Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         ) {
+                            val cartBg by animateColorAsState(
+                                targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
+                                animationSpec = tween(220),
+                                label = "shopCartBg"
+                            )
+                            val cartTint by animateColorAsState(
+                                targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                animationSpec = tween(220),
+                                label = "shopCartTint"
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                                    .background(cartBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ShoppingCart,
                                     contentDescription = "Cart",
-                                    tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                    tint = cartTint,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -273,12 +300,17 @@ fun ShopScreen(
                             .fillMaxWidth()
                             .padding(horizontal = spec.horizontalPadding, vertical = 10.dp)
                     ) {
+                        val searchBorderColor by animateColorAsState(
+                            targetValue = if (searchQuery.isNotBlank()) iCaseRed else BorderLight,
+                            animationSpec = tween(200),
+                            label = "shopSearchBorder"
+                        )
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = Color.White,
                             border = BorderStroke(
                                 width = if (searchQuery.isNotBlank()) 1.5.dp else 1.dp,
-                                color = if (searchQuery.isNotBlank()) iCaseRed else BorderLight
+                                color = searchBorderColor
                             ),
                             shadowElevation = 1.5.dp,
                             modifier = Modifier
@@ -326,7 +358,11 @@ fun ShopScreen(
                                             .testTag("shop_search_input")
                                     )
                                 }
-                                if (searchQuery.isNotBlank()) {
+                                AnimatedVisibility(
+                                    visible = searchQuery.isNotBlank(),
+                                    enter = scaleIn() + fadeIn(),
+                                    exit = scaleOut() + fadeOut()
+                                ) {
                                     IconButton(
                                         onClick = { searchQuery = "" },
                                         modifier = Modifier.size(36.dp)
@@ -367,7 +403,11 @@ fun ShopScreen(
                                 color = iCaseNavy,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank()) {
+                            AnimatedVisibility(
+                                visible = selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank(),
+                                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f),
+                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
+                            ) {
                                 Text(
                                     text = "Reset Filter",
                                     fontSize = spec.sp(13),
@@ -398,34 +438,51 @@ fun ShopScreen(
                                     val catCount = remember(allProducts, cat.name) {
                                         allProducts.count { it.category.equals(cat.name, ignoreCase = true) }
                                     }
+                                    val containerCol by animateColorAsState(
+                                        targetValue = if (isSelected) iCaseNavy else Color.White,
+                                        animationSpec = tween(220),
+                                        label = "catCardBg"
+                                    )
+                                    val borderCol by animateColorAsState(
+                                        targetValue = if (isSelected) iCaseNavy else BorderLight,
+                                        animationSpec = tween(220),
+                                        label = "catBorderCol"
+                                    )
+                                    val cardElev by animateDpAsState(
+                                        targetValue = if (isSelected) 5.dp else 1.5.dp,
+                                        animationSpec = tween(220),
+                                        label = "catElev"
+                                    )
                                     Card(
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 98.dp)
-                                            .clickable {
+                                            .smoothPressClickable(pressedScale = 0.965f) {
                                                 selectedCategory = if (selectedCategory == cat.name) "All" else cat.name
                                             }
                                             .testTag("category_card_${cat.name.lowercase().replace(" ", "_")}"),
                                         shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (isSelected) iCaseNavy else Color.White
-                                        ),
+                                        colors = CardDefaults.cardColors(containerColor = containerCol),
                                         border = BorderStroke(
                                             width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) iCaseNavy else BorderLight
+                                            color = borderCol
                                         ),
-                                        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.5.dp)
+                                        elevation = CardDefaults.cardElevation(defaultElevation = cardElev)
                                     ) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
-                                            if (isSelected) {
+                                            this@Card.AnimatedVisibility(
+                                                visible = isSelected,
+                                                enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                                                exit = scaleOut() + fadeOut(),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp)
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Default.CheckCircle,
                                                     contentDescription = "Selected",
                                                     tint = iCaseGold,
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(8.dp)
-                                                        .size(16.dp)
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                             Column(
@@ -435,17 +492,32 @@ fun ShopScreen(
                                                 verticalArrangement = Arrangement.Center,
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
+                                                val iconContainerCol by animateColorAsState(
+                                                    targetValue = if (isSelected) Color.White.copy(alpha = 0.16f) else cat.bgColor,
+                                                    animationSpec = tween(200),
+                                                    label = "catIconBg"
+                                                )
+                                                val iconCol by animateColorAsState(
+                                                    targetValue = if (isSelected) Color.White else cat.iconColor,
+                                                    animationSpec = tween(200),
+                                                    label = "catIconTint"
+                                                )
+                                                val titleCol by animateColorAsState(
+                                                    targetValue = if (isSelected) Color.White else iCaseNavy,
+                                                    animationSpec = tween(200),
+                                                    label = "catTitleCol"
+                                                )
                                                 Box(
                                                     modifier = Modifier
                                                         .size(42.dp)
                                                         .clip(RoundedCornerShape(13.dp))
-                                                        .background(if (isSelected) Color.White.copy(alpha = 0.16f) else cat.bgColor),
+                                                        .background(iconContainerCol),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         imageVector = cat.icon,
                                                         contentDescription = cat.name,
-                                                        tint = if (isSelected) Color.White else cat.iconColor,
+                                                        tint = iconCol,
                                                         modifier = Modifier.size(22.dp)
                                                     )
                                                 }
@@ -454,7 +526,7 @@ fun ShopScreen(
                                                     text = cat.name,
                                                     fontSize = spec.sp(12.5f),
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) Color.White else iCaseNavy,
+                                                    color = titleCol,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     textAlign = TextAlign.Center
@@ -485,7 +557,7 @@ fun ShopScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
-                            .clickable { onOpenScreenGuards() }
+                            .smoothPressClickable(pressedScale = 0.98f) { onOpenScreenGuards() }
                             .testTag("shop_open_guards_banner"),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -569,18 +641,31 @@ fun ShopScreen(
                         ) {
                             items(topBrands) { brand ->
                                 val isSelected = selectedBrand == brand
+                                val chipBg by animateColorAsState(
+                                    targetValue = if (isSelected) iCaseRed else Color.White,
+                                    animationSpec = tween(200),
+                                    label = "brandChipBg"
+                                )
+                                val chipBorder by animateColorAsState(
+                                    targetValue = if (isSelected) iCaseRed else BorderLight,
+                                    animationSpec = tween(200),
+                                    label = "brandChipBorder"
+                                )
+                                val chipText by animateColorAsState(
+                                    targetValue = if (isSelected) Color.White else iCaseNavy,
+                                    animationSpec = tween(200),
+                                    label = "brandChipText"
+                                )
                                 Card(
                                     modifier = Modifier
-                                        .clickable {
+                                        .smoothPressClickable(pressedScale = 0.96f) {
                                             selectedBrand = if (selectedBrand == brand) null else brand
                                         }
                                         .testTag("brand_chip_$brand"),
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected) iCaseRed else Color.White
-                                    ),
-                                    border = BorderStroke(1.dp, if (isSelected) iCaseRed else BorderLight),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                    colors = CardDefaults.cardColors(containerColor = chipBg),
+                                    border = BorderStroke(1.dp, chipBorder),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -590,7 +675,7 @@ fun ShopScreen(
                                             text = brand,
                                             fontSize = spec.sp(13),
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) Color.White else iCaseNavy,
+                                            color = chipText,
                                             maxLines = 1,
                                             softWrap = false
                                         )

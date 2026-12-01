@@ -6,9 +6,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -214,7 +220,48 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                    val primaryTabs = setOf(
+                        Screen.Home::class,
+                        Screen.RepairPickup::class,
+                        Screen.TrackOrder::class,
+                        Screen.Profile::class
+                    )
+                    val initialIsPrimary = initialState::class in primaryTabs
+                    val targetIsPrimary = targetState::class in primaryTabs
+                    val duration = 240
+                    val easing = FastOutSlowInEasing
+
+                    when {
+                        initialIsPrimary && !targetIsPrimary -> {
+                            // Forward push into dedicated sub-page (Shop, ProductDetail, Cart, MyOrders, etc.)
+                            (slideInHorizontally(tween(duration, easing = easing)) { it / 6 } +
+                                fadeIn(tween(220, easing = easing)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(220, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(200, easing = easing)) { -it / 10 } +
+                                    fadeOut(tween(160)))
+                        }
+                        !initialIsPrimary && targetIsPrimary -> {
+                            // Pop back to primary tab
+                            (slideInHorizontally(tween(duration, easing = easing)) { -it / 6 } +
+                                fadeIn(tween(220, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(200, easing = easing)) { it / 6 } +
+                                    fadeOut(tween(170)) +
+                                    scaleOut(targetScale = 0.985f, animationSpec = tween(170)))
+                        }
+                        !initialIsPrimary && !targetIsPrimary -> {
+                            // Sub-page to sub-page transition (e.g., Shop -> ProductDetail -> Cart)
+                            (slideInHorizontally(tween(duration, easing = easing)) { it / 7 } +
+                                fadeIn(tween(210, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(180, easing = easing)) { -it / 9 } +
+                                    fadeOut(tween(150)))
+                        }
+                        else -> {
+                            // Smooth primary bottom-nav crossfade + subtle scale
+                            (fadeIn(tween(210, easing = easing)) +
+                                scaleIn(initialScale = 0.988f, animationSpec = tween(210, easing = easing))) togetherWith
+                                fadeOut(tween(150))
+                        }
+                    }.using(SizeTransform(clip = false))
                 },
                 label = "mainScreenTransition",
                 modifier = Modifier

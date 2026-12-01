@@ -2,11 +2,22 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -92,6 +103,8 @@ import com.example.ui.components.PouchThumbImage
 import com.example.ui.components.ProductCard
 import com.example.ui.components.VerifiedPublicReviewsSection
 import com.example.ui.components.VerifiedReviewDialog
+import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -235,17 +248,33 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = spec.horizontalPadding, vertical = 10.dp)
                 ) {
+                    val searchBorderColor by animateColorAsState(
+                        targetValue = if (searchQuery.isNotBlank()) iCaseRed else BorderLight,
+                        animationSpec = tween(200),
+                        label = "homeSearchBorder"
+                    )
+                    val searchBadgeColor by animateColorAsState(
+                        targetValue = if (searchQuery.isNotBlank()) iCaseRedLight else SurfaceSubtle,
+                        animationSpec = tween(200),
+                        label = "homeSearchBadge"
+                    )
+                    val searchIconColor by animateColorAsState(
+                        targetValue = if (searchQuery.isNotBlank()) iCaseRed else iCaseNavy,
+                        animationSpec = tween(200),
+                        label = "homeSearchIcon"
+                    )
                     Surface(
                         shape = RoundedCornerShape(26.dp),
                         color = Color.White,
                         border = BorderStroke(
                             width = if (searchQuery.isNotBlank()) 1.5.dp else 1.dp,
-                            color = if (searchQuery.isNotBlank()) iCaseRed else BorderLight
+                            color = searchBorderColor
                         ),
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 50.dp)
+                            .animateContentSize()
                     ) {
                         Row(
                             modifier = Modifier
@@ -257,13 +286,13 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(if (searchQuery.isNotBlank()) iCaseRedLight else SurfaceSubtle),
+                                    .background(searchBadgeColor),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Search,
                                     contentDescription = "Search",
-                                    tint = if (searchQuery.isNotBlank()) iCaseRed else iCaseNavy,
+                                    tint = searchIconColor,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
@@ -296,32 +325,38 @@ fun HomeScreen(
                                         .testTag("home_search_input")
                                 )
                             }
-                            if (searchQuery.isNotBlank()) {
-                                Surface(
-                                    color = SurfaceSubtle,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.padding(end = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "${filteredProducts.size}",
-                                        fontSize = spec.sp(11),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseNavy,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { searchQuery = "" },
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .testTag("home_search_clear_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear search",
-                                        tint = Color(0xFF64748B),
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                            AnimatedVisibility(
+                                visible = searchQuery.isNotBlank(),
+                                enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                                exit = scaleOut() + fadeOut()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = SurfaceSubtle,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.padding(end = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${filteredProducts.size}",
+                                            fontSize = spec.sp(11),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseNavy,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .testTag("home_search_clear_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear search",
+                                            tint = Color(0xFF64748B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -511,7 +546,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = if (spec.isCompactSmall) 96.dp else 102.dp)
-                                        .clickable { action.onClick() }
+                                        .smoothPressClickable(pressedScale = 0.96f) { action.onClick() }
                                         .testTag("action_${action.title.lowercase().replace(" & ", "_").replace(" ", "_")}"),
                                     shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -575,8 +610,10 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val ordersInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { viewModel.navigateTo(Screen.MyOrders) },
+                            interactionSource = ordersInteraction,
                             shape = RoundedCornerShape(14.dp),
                             color = Color.White,
                             border = BorderStroke(1.dp, BorderLight),
@@ -584,6 +621,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(ordersInteraction, pressedScale = 0.975f)
                                 .testTag("home_shortcut_my_orders")
                         ) {
                             Row(
@@ -627,6 +665,7 @@ fun HomeScreen(
                             }
                         }
 
+                        val supportInteraction = remember { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 scope.launch {
@@ -634,6 +673,7 @@ fun HomeScreen(
                                     listState.animateScrollToItem(supportIndex)
                                 }
                             },
+                            interactionSource = supportInteraction,
                             shape = RoundedCornerShape(14.dp),
                             color = Color.White,
                             border = BorderStroke(1.dp, BorderLight),
@@ -641,6 +681,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(supportInteraction, pressedScale = 0.975f)
                                 .testTag("home_shortcut_support")
                         ) {
                             Row(
@@ -695,7 +736,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
-                        .clickable { onNavigateToRepair() }
+                        .smoothPressClickable(pressedScale = 0.985f) { onNavigateToRepair() }
                         .testTag("repair_spotlight_card"),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1053,7 +1094,7 @@ fun HomeScreen(
                                 Card(
                                     modifier = Modifier
                                         .width(178.dp)
-                                        .clickable {
+                                        .smoothPressClickable(pressedScale = 0.965f) {
                                             viewModel.navigateTo(
                                                 Screen.ScreenGuards(
                                                     initialSection = "TEMPERED_GLASS",
@@ -1308,7 +1349,7 @@ fun HomeScreen(
                                 Card(
                                     modifier = Modifier
                                         .width(spec.popularCardWidth.coerceAtLeast(188.dp))
-                                        .clickable { viewModel.navigateTo(Screen.ScreenGuards("POUCHES")) }
+                                        .smoothPressClickable(pressedScale = 0.975f) { viewModel.navigateTo(Screen.ScreenGuards("POUCHES")) }
                                         .testTag("home_featured_pouch_${pouch.id}"),
                                     shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1485,7 +1526,7 @@ fun HomeScreen(
                         items(topBrands) { brand ->
                             Card(
                                 modifier = Modifier
-                                    .clickable { viewModel.navigateTo(Screen.Shop) }
+                                    .smoothPressClickable(pressedScale = 0.96f) { viewModel.navigateTo(Screen.Shop) }
                                     .testTag("home_brand_$brand"),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -1760,7 +1801,9 @@ private fun HomeGuardSampleCard(
 ) {
     val spec = LocalResponsiveSpec.current
     Card(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier
+            .animateContentSize()
+            .smoothPressClickable(pressedScale = 0.975f) { onClick() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),

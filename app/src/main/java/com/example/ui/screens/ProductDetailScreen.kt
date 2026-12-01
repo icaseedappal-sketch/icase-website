@@ -3,10 +3,17 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,6 +95,7 @@ import com.example.data.ReviewEntity
 import com.example.data.ReviewRatingHelper
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -210,6 +218,19 @@ fun ProductDetailScreen(
                         )
                     }
 
+                    val wishBg by animateColorAsState(
+                        targetValue = if (isFavorite) iCaseRedLight else SurfaceSubtle,
+                        animationSpec = tween(220),
+                        label = "detailWishBg"
+                    )
+                    val wishScale by animateFloatAsState(
+                        targetValue = if (isFavorite) 1.14f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "detailWishScale"
+                    )
                     IconButton(
                         onClick = {
                             val added = viewModel.toggleWishlist(liveProduct.id)
@@ -226,14 +247,19 @@ fun ProductDetailScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (isFavorite) iCaseRedLight else SurfaceSubtle),
+                                .background(wishBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Wishlist",
                                 tint = iCaseRed,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = wishScale
+                                        scaleY = wishScale
+                                    }
                             )
                         }
                     }
@@ -654,21 +680,43 @@ private fun ProductDetailContentBody(
                                 Color(0xFF1E293B)
                             }
                         }
+                        val swatchScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.08f else 0.94f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "swatchScale"
+                        )
+                        val borderColor by animateColorAsState(
+                            targetValue = if (isSelected) iCaseNavy else Color(0xFFCBD5E1),
+                            animationSpec = tween(180),
+                            label = "swatchBorderColor"
+                        )
+                        val borderWidth by animateDpAsState(
+                            targetValue = if (isSelected) 2.5.dp else 1.dp,
+                            animationSpec = tween(180),
+                            label = "swatchBorderWidth"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .clickable { onSelectColor(index) }
+                                .smoothPressClickable(pressedScale = 0.92f) { onSelectColor(index) }
                                 .testTag("product_color_option_$index"),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
+                                    .graphicsLayer {
+                                        scaleX = swatchScale
+                                        scaleY = swatchScale
+                                    }
                                     .clip(CircleShape)
                                     .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) iCaseNavy else Color(0xFFCBD5E1),
+                                        width = borderWidth,
+                                        color = borderColor,
                                         shape = CircleShape
                                     )
                                     .padding(3.dp)
@@ -880,7 +928,7 @@ private fun ProductDetailContentBody(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onNavigateToRepair() },
+                .smoothPressClickable(pressedScale = 0.98f) { onNavigateToRepair() },
             colors = CardDefaults.cardColors(containerColor = iCaseLightBlue.copy(alpha = 0.6f)),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -941,7 +989,7 @@ private fun ProductDetailContentBody(
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFFF1F5F9))
-                .clickable { onCallSupport() }
+                .smoothPressClickable(pressedScale = 0.985f) { onCallSupport() }
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

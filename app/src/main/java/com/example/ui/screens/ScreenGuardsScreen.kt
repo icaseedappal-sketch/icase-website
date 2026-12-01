@@ -1,5 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,27 +194,42 @@ fun ScreenGuardsScreen(
                         ) {
                             BadgedBox(
                                 badge = {
-                                    if (totalCartCount > 0) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = totalCartCount > 0,
+                                        enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(tween(150)),
+                                        exit = scaleOut(tween(130)) + fadeOut(tween(130))
+                                    ) {
                                         Badge(
                                             containerColor = iCaseRed,
-                                            contentColor = Color.White
+                                            contentColor = Color.White,
+                                            modifier = Modifier.animateContentSize()
                                         ) {
                                             Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
                             ) {
+                                val cartBg by animateColorAsState(
+                                    targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
+                                    animationSpec = tween(220),
+                                    label = "guardsCartBg"
+                                )
+                                val cartTint by animateColorAsState(
+                                    targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                    animationSpec = tween(220),
+                                    label = "guardsCartTint"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle),
+                                        .background(cartBg),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ShoppingCart,
                                         contentDescription = "Cart",
-                                        tint = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                                        tint = cartTint,
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }

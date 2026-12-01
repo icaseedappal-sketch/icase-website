@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.ScreenGuardCatalog
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseNavy
@@ -289,8 +290,16 @@ fun PouchThumbImage(
             }
         }
         else -> {
+            val context = LocalContext.current
+            val resolvedUrl = cleanUrl.ifBlank { ScreenGuardCatalog.POUCH_IMAGE_URL }
+            val request = remember(resolvedUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(resolvedUrl)
+                    .crossfade(250)
+                    .build()
+            }
             AsyncImage(
-                model = cleanUrl.ifBlank { ScreenGuardCatalog.POUCH_IMAGE_URL },
+                model = request,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 modifier = modifier

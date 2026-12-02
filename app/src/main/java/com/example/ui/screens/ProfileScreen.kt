@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -84,8 +83,10 @@ import com.example.ui.AppViewModel
 import com.example.ui.Screen
 import com.example.ui.components.BrandFooterBanner
 import com.example.ui.components.CustomerSupportCard
+import com.example.ui.components.NativeBottomSheetModal
 import com.example.ui.components.ProfileDetailsDialog
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -154,54 +155,62 @@ fun ProfileScreen(
         )
     }
 
-    if (showEditProfileDialog) {
-        ProfileDetailsDialog(
-            title = "Edit Profile",
-            initialProfile = profile,
-            initialName = profile.name,
-            initialPhone = profile.phone,
-            initialWhatsapp = profile.whatsapp,
-            initialAddress = profile.address,
-            showAddressField = false,
-            requireAddress = false,
-            onDismiss = { showEditProfileDialog = false },
-            onSave = { name, phone, whatsapp, address ->
-                viewModel.updateCustomerProfile(name, phone, whatsapp, address)
-                authStatusMessage = null
-                showEditProfileDialog = false
-            }
-        )
-    }
+    ProfileDetailsDialog(
+        visible = showEditProfileDialog,
+        title = "Edit Profile",
+        initialProfile = profile,
+        initialName = profile.name,
+        initialPhone = profile.phone,
+        initialWhatsapp = profile.whatsapp,
+        initialAddress = profile.address,
+        showAddressField = false,
+        requireAddress = false,
+        onDismiss = { showEditProfileDialog = false },
+        onSave = { name, phone, whatsapp, address ->
+            viewModel.updateCustomerProfile(name, phone, whatsapp, address)
+            authStatusMessage = null
+            showEditProfileDialog = false
+        }
+    )
 
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            title = { Text("About $storeName", fontWeight = FontWeight.Bold, color = iCaseNavy) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = "$storeName is your trusted mobile accessories & express repair center located at $storeAddress.",
-                        fontSize = spec.sp(14),
-                        color = Color(0xFF334155)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "• Phone: $storePhone", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
-                    Text(text = "• Email: $storeEmail", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
-                    Text(text = "• Hours: $storeHours", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
-                    Text(text = "• Express 1-Hour local home delivery", fontSize = spec.sp(13), color = Color.Gray)
-                    Text(text = "• Free doorstep repair pickup & return", fontSize = spec.sp(13), color = Color.Gray)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showAboutDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Got it")
-                }
+    NativeBottomSheetModal(
+        visible = showAboutDialog,
+        onDismissRequest = { showAboutDialog = false },
+        title = {
+            Text(
+                text = "About $storeName",
+                fontWeight = FontWeight.Bold,
+                color = iCaseNavy,
+                fontSize = spec.sp(18)
+            )
+        },
+        actions = {
+            val gotItInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Button(
+                onClick = { showAboutDialog = false },
+                interactionSource = gotItInteraction,
+                colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(gotItInteraction, pressedScale = 0.95f)
+            ) {
+                Text("Got it")
             }
-        )
+        }
+    ) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Text(
+                text = "$storeName is your trusted mobile accessories & express repair center located at $storeAddress.",
+                fontSize = spec.sp(14),
+                color = Color(0xFF334155)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = "• Phone: $storePhone", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
+            Text(text = "• Email: $storeEmail", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
+            Text(text = "• Hours: $storeHours", fontSize = spec.sp(13), color = iCaseNavy, fontWeight = FontWeight.Medium)
+            Text(text = "• Express 1-Hour local home delivery", fontSize = spec.sp(13), color = Color.Gray)
+            Text(text = "• Free doorstep repair pickup & return", fontSize = spec.sp(13), color = Color.Gray)
+        }
     }
 
     LazyColumn(
@@ -315,7 +324,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(Color.White)
-                                    .smoothPressClickable(pressedScale = 0.96f) { showEditProfileDialog = true }
+                                    .smoothPressClickable(pressedScale = 0.95f) { showEditProfileDialog = true }
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .testTag("profile_edit_button"),
                                 verticalAlignment = Alignment.CenterVertically
@@ -340,7 +349,7 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(iCaseRed)
-                                        .smoothPressClickable(pressedScale = 0.96f) { triggerGoogleSignIn() }
+                                        .smoothPressClickable(pressedScale = 0.95f) { triggerGoogleSignIn() }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                         .testTag("profile_google_signin_button"),
                                     verticalAlignment = Alignment.CenterVertically

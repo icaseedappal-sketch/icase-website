@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,12 +63,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,6 +81,7 @@ import com.example.data.RepairBookingEntity
 import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
 import com.example.ui.components.SearchableDeviceSelector
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -87,6 +93,7 @@ import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseNavyElevated
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,7 +102,10 @@ fun RepairPickupScreen(
     onTrackRepair: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val spec = LocalResponsiveSpec.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val customerProfile by viewModel.customerProfile.collectAsState()
     val storePhone by viewModel.storePhone.collectAsState()
     val storeEmail by viewModel.storeEmail.collectAsState()
@@ -261,6 +271,7 @@ fun RepairPickupScreen(
     )
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundLight)
@@ -336,7 +347,13 @@ fun RepairPickupScreen(
                             stepNumber = "1",
                             label = "Device",
                             isDone = deviceReady,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .smoothPressClickable(pressedScale = 0.96f) {
+                                    scope.launch { listState.animateScrollToItem(1) }
+                                }
+                                .padding(vertical = 2.dp)
                         )
                         Text(
                             text = "›",
@@ -348,7 +365,13 @@ fun RepairPickupScreen(
                             stepNumber = "2",
                             label = "Issues",
                             isDone = issuesReady,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .smoothPressClickable(pressedScale = 0.96f) {
+                                    scope.launch { listState.animateScrollToItem(2) }
+                                }
+                                .padding(vertical = 2.dp)
                         )
                         Text(
                             text = "›",
@@ -360,7 +383,13 @@ fun RepairPickupScreen(
                             stepNumber = "3",
                             label = "Pickup",
                             isDone = pickupReady,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .smoothPressClickable(pressedScale = 0.96f) {
+                                    scope.launch { listState.animateScrollToItem(3) }
+                                }
+                                .padding(vertical = 2.dp)
                         )
                     }
                 }
@@ -481,9 +510,9 @@ fun RepairPickupScreen(
                         OutlinedTextField(
                             value = problemDescription,
                             onValueChange = { problemDescription = it },
-                            label = { Text("Detailed Problem Description") },
+                            label = { Text("Detailed Problem Description (Optional)") },
                             placeholder = { Text("Describe what happened (e.g. cracked glass, touch not working, phone gets hot while charging)...") },
-                            minLines = 3,
+                            minLines = 2,
                             maxLines = 5,
                             shape = RoundedCornerShape(12.dp),
                             colors = fieldColors,
@@ -491,6 +520,47 @@ fun RepairPickupScreen(
                                 .fillMaxWidth()
                                 .testTag("repair_description_input")
                         )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "Display cracked",
+                                "Touch not working",
+                                "Battery drains fast",
+                                "Charging loose"
+                            ).forEach { quickNote ->
+                                val alreadyAdded = problemDescription.contains(quickNote, ignoreCase = true)
+                                Surface(
+                                    color = if (alreadyAdded) iCaseRedLight else SurfaceSubtle,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (alreadyAdded) iCaseRed.copy(alpha = 0.45f) else BorderLight
+                                    ),
+                                    modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                        if (!alreadyAdded) {
+                                            problemDescription = if (problemDescription.isBlank()) {
+                                                quickNote
+                                            } else {
+                                                "${problemDescription.trim().trimEnd(',')}, $quickNote"
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (alreadyAdded) "✓ $quickNote" else "+ $quickNote",
+                                        fontSize = spec.sp(11),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (alreadyAdded) iCaseRed else iCaseNavy,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -929,23 +999,28 @@ fun RepairPickupScreen(
                         onClick = {
                             if (isBookingRepair) return@Button
                             if (brandName.isBlank()) {
-                                validationError = "Please select your device brand."
+                                validationError = "Step 1: Please select your device brand."
+                                scope.launch { listState.animateScrollToItem(1) }
                                 return@Button
                             }
                             if (modelName.isBlank()) {
-                                validationError = "Please select or enter your device model."
+                                validationError = "Step 1: Please select or enter your device model."
+                                scope.launch { listState.animateScrollToItem(1) }
                                 return@Button
                             }
                             if (selectedComplaints.isEmpty()) {
-                                validationError = "Please select at least one complaint / issue."
+                                validationError = "Step 2: Please select at least one complaint / issue."
+                                scope.launch { listState.animateScrollToItem(2) }
                                 return@Button
                             }
                             if (pickupAddress.isBlank()) {
-                                validationError = "Please provide or detect your pickup address."
+                                validationError = "Step 3: Please provide or detect your pickup address."
+                                scope.launch { listState.animateScrollToItem(3) }
                                 return@Button
                             }
                             if (customerName.isBlank() || phoneNumber.isBlank()) {
-                                validationError = "Please enter customer name and phone number."
+                                validationError = "Step 4: Please enter customer name and phone number."
+                                scope.launch { listState.animateScrollToItem(4) }
                                 return@Button
                             }
 
@@ -991,12 +1066,20 @@ fun RepairPickupScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Customer Support banner in Repair
+                    // Interactive Customer Support banner in Repair
                     Surface(
                         color = Color.White,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, BorderLight),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .smoothPressClickable(pressedScale = 0.985f) {
+                                try {
+                                    val dialUri = Uri.parse("tel:${storePhone.filter { it.isDigit() || it == '+' }}")
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, dialUri))
+                                } catch (_: Exception) {}
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -1006,18 +1089,31 @@ fun RepairPickupScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Phone,
-                                contentDescription = null,
+                                contentDescription = "Call Shop",
                                 tint = iCaseNavy,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Questions about doorstep repair? Call $storePhone or email $storeEmail",
+                                text = "Questions? Call $storePhone or email $storeEmail",
                                 fontSize = spec.sp(12),
                                 color = Color(0xFF334155),
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                color = SurfaceSubtle,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(
+                                    text = "Call",
+                                    fontSize = spec.sp(11.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseBlue,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.TwoWheeler
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -70,6 +70,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -96,8 +97,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
+import com.example.ui.components.NativeBottomSheetModal
 import com.example.ui.components.PouchThumbImage
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.data.CartItem
 import com.example.data.GoogleAuthHelper
 import com.example.data.OrderEntity
@@ -172,74 +175,84 @@ fun CartAndCheckoutScreen(
         isCheckoutStep = false
     }
 
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear Shopping Cart", fontWeight = FontWeight.Bold, color = iCaseNavy) },
-            text = { Text("Are you sure you want to remove all items from your cart?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearCart()
-                        showClearDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Clear Cart")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showClearDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Cancel")
-                }
+    NativeBottomSheetModal(
+        visible = showClearDialog,
+        onDismissRequest = { showClearDialog = false },
+        title = {
+            Text(
+                text = "Clear Shopping Cart",
+                fontWeight = FontWeight.Bold,
+                color = iCaseNavy,
+                fontSize = spec.sp(18)
+            )
+        },
+        actions = {
+            OutlinedButton(
+                onClick = { showClearDialog = false },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cancel")
             }
+            val clearInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = {
+                    viewModel.clearCart()
+                    showClearDialog = false
+                },
+                interactionSource = clearInteraction,
+                colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(clearInteraction, pressedScale = 0.95f)
+            ) {
+                Text("Clear Cart")
+            }
+        }
+    ) {
+        Text(
+            text = "Are you sure you want to remove all items from your cart?",
+            fontSize = spec.sp(14),
+            color = Color(0xFF334155)
         )
     }
 
-    if (showEditAddressDialog) {
-        ProfileDetailsDialog(
-            title = if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) {
-                "Edit Delivery Details"
-            } else {
-                "Add Delivery Details"
-            },
-            initialProfile = customerProfile,
-            initialName = customerName,
-            initialPhone = customerPhone,
-            initialWhatsapp = whatsappNumber,
-            initialAddress = deliveryAddress,
-            showAddressField = true,
-            requireAddress = true,
-            onDismiss = { showEditAddressDialog = false },
-            onSave = { name, phone, whatsapp, address ->
-                customerName = name
-                customerPhone = phone
-                whatsappNumber = whatsapp
-                deliveryAddress = address
-                viewModel.updateCustomerProfile(name, phone, whatsapp, address)
-                showEditAddressDialog = false
-            }
-        )
-    }
+    ProfileDetailsDialog(
+        visible = showEditAddressDialog,
+        title = if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) {
+            "Edit Delivery Details"
+        } else {
+            "Add Delivery Details"
+        },
+        initialProfile = customerProfile,
+        initialName = customerName,
+        initialPhone = customerPhone,
+        initialWhatsapp = whatsappNumber,
+        initialAddress = deliveryAddress,
+        showAddressField = true,
+        requireAddress = true,
+        onDismiss = { showEditAddressDialog = false },
+        onSave = { name, phone, whatsapp, address ->
+            customerName = name
+            customerPhone = phone
+            whatsappNumber = whatsapp
+            deliveryAddress = address
+            viewModel.updateCustomerProfile(name, phone, whatsapp, address)
+            showEditAddressDialog = false
+        }
+    )
 
-    if (completedOrder != null) {
-        OrderSuccessDialog(
-            order = completedOrder!!,
-            onDismiss = { completedOrder = null },
-            onTrackOrder = {
-                val orderId = completedOrder!!.id
-                completedOrder = null
-                onTrackOrder(orderId)
-            },
-            onSendWhatsApp = {
-                viewModel.sendWhatsAppOrderNotification(completedOrder!!)
-            }
-        )
-    }
+    OrderSuccessDialog(
+        order = completedOrder,
+        onDismiss = { completedOrder = null },
+        onTrackOrder = {
+            val orderId = completedOrder?.id ?: return@OrderSuccessDialog
+            completedOrder = null
+            onTrackOrder(orderId)
+        },
+        onSendWhatsApp = {
+            completedOrder?.let { viewModel.sendWhatsAppOrderNotification(it) }
+        }
+    )
 
     if (cartItems.isEmpty()) {
         Box(
@@ -290,11 +303,15 @@ fun CartAndCheckoutScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    val emptyShopInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onContinueShopping,
+                        interactionSource = emptyShopInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                         shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .smoothPressScale(emptyShopInteraction, pressedScale = 0.95f)
                     ) {
                         Text("Explore Shop →", fontWeight = FontWeight.Bold)
                     }
@@ -466,12 +483,23 @@ fun CartAndCheckoutScreen(
                             }
 
                             if (freeDeliveryThreshold > 0.0 && subtotal < freeDeliveryThreshold) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Add ₹${"%,.0f".format(freeDeliveryThreshold - subtotal)} more for FREE standard delivery!",
                                     fontSize = spec.sp(12),
                                     fontWeight = FontWeight.SemiBold,
                                     color = iCaseBlue
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val shippingProgress = (subtotal / freeDeliveryThreshold).toFloat().coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { shippingProgress },
+                                    color = iCaseBlue,
+                                    trackColor = SurfaceSubtle,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(4.dp))
                                 )
                             }
 
@@ -494,14 +522,20 @@ fun CartAndCheckoutScreen(
 
             item {
                 ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
-                    Box(modifier = Modifier.padding(horizontal = spec.horizontalPadding)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = spec.horizontalPadding),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val proceedInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = { isCheckoutStep = true },
+                            interactionSource = proceedInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
+                                .smoothPressScale(proceedInteraction, pressedScale = 0.95f)
                                 .testTag("proceed_to_checkout_button")
                         ) {
                             Text(
@@ -509,6 +543,24 @@ fun CartAndCheckoutScreen(
                                 fontSize = spec.sp(16),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
+                            )
+                        }
+                        val addMoreInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = onContinueShopping,
+                            interactionSource = addMoreInteraction,
+                            shape = RoundedCornerShape(24.dp),
+                            border = BorderStroke(1.dp, BorderLight),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .smoothPressScale(addMoreInteraction, pressedScale = 0.95f)
+                        ) {
+                            Text(
+                                text = "Add More Accessories",
+                                fontSize = spec.sp(14),
+                                fontWeight = FontWeight.SemiBold,
+                                color = iCaseNavy
                             )
                         }
                     }
@@ -564,12 +616,32 @@ fun CartAndCheckoutScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Checkout",
-                                fontSize = spec.sp(18),
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseNavy
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Checkout",
+                                    fontSize = spec.sp(18),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseNavy
+                                )
+                                Text(
+                                    text = "Step 2 of 2 • Review address & payment",
+                                    fontSize = spec.sp(11.5f),
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                            Surface(
+                                color = Color(0xFFDCFCE7),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Cart ✓",
+                                    fontSize = spec.sp(11),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF15803D),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                         HorizontalDivider(color = BorderLight, thickness = 1.dp)
                     }
@@ -1122,7 +1194,53 @@ fun CartAndCheckoutScreen(
 
             item {
                 ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
-                    Box(modifier = Modifier.padding(horizontal = spec.horizontalPadding)) {
+                    val missingDeliveryDetails =
+                        customerName.isBlank() || customerPhone.filter { it.isDigit() }.length < 10 || deliveryAddress.isBlank()
+                    Column(
+                        modifier = Modifier.padding(horizontal = spec.horizontalPadding),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (missingDeliveryDetails) {
+                            Surface(
+                                color = Color(0xFFFFFBEB),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .smoothPressClickable(pressedScale = 0.985f) {
+                                        showEditAddressDialog = true
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = Color(0xFFB45309),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Add your name, 10-digit phone & address to place this order.",
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF92400E),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "Fill →",
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseRed
+                                    )
+                                }
+                            }
+                        }
+                        val placeOrderInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = {
                                 if (isPlacingOrder) return@Button
@@ -1156,11 +1274,13 @@ fun CartAndCheckoutScreen(
                                 )
                             },
                             enabled = isStoreOnline && !isPlacingOrder,
+                            interactionSource = placeOrderInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
+                                .smoothPressScale(placeOrderInteraction, enabled = isStoreOnline && !isPlacingOrder, pressedScale = 0.95f)
                                 .testTag("place_order_button")
                         ) {
                             if (isPlacingOrder) {
@@ -1389,13 +1509,25 @@ private fun CartQuantityStepper(
 
 @Composable
 fun OrderSuccessDialog(
-    order: OrderEntity,
+    order: OrderEntity?,
     onDismiss: () -> Unit,
     onTrackOrder: () -> Unit,
     onSendWhatsApp: () -> Unit
 ) {
     val spec = LocalResponsiveSpec.current
-    AlertDialog(
+    var latestOrder by remember { mutableStateOf(order) }
+    LaunchedEffect(order) {
+        if (order != null) {
+            latestOrder = order
+        }
+    }
+    val displayOrder = order ?: latestOrder ?: return
+
+    val trackInteraction = remember { MutableInteractionSource() }
+    val whatsAppInteraction = remember { MutableInteractionSource() }
+
+    NativeBottomSheetModal(
+        visible = order != null,
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1422,7 +1554,7 @@ fun OrderSuccessDialog(
                         color = iCaseNavy
                     )
                     Text(
-                        text = "ID: ${order.id}",
+                        text = "ID: ${displayOrder.id}",
                         fontSize = spec.sp(13),
                         fontWeight = FontWeight.Bold,
                         color = iCaseRed
@@ -1430,97 +1562,7 @@ fun OrderSuccessDialog(
                 }
             }
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = "Your order has been recorded in the iCASE system. Our logistics team is preparing it for shipment.",
-                    fontSize = spec.sp(13),
-                    color = Color.DarkGray
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = BackgroundLight)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Delivery Type:", fontSize = spec.sp(12), color = Color.Gray)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (order.deliveryType == "ONE_HOUR") "⚡ 1-Hour Express" else "Home Delivery",
-                                fontSize = spec.sp(12),
-                                fontWeight = FontWeight.Bold,
-                                color = if (order.deliveryType == "ONE_HOUR") iCaseRed else iCaseBlue
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Total Paid:", fontSize = spec.sp(12), color = Color.Gray)
-                            Text("₹${"%,.0f".format(order.totalAmount)}", fontSize = spec.sp(12), fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Initial Status:", fontSize = spec.sp(12), color = Color.Gray)
-                            Text(order.status, fontSize = spec.sp(12), fontWeight = FontWeight.Bold, color = iCaseNavy)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedButton(
-                    onClick = onSendWhatsApp,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = null,
-                        tint = Color(0xFF25D366),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Send WhatsApp Confirmation",
-                        color = Color(0xFF1E293B),
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = spec.sp(13)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onTrackOrder,
-                colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Track Order Now")
-                }
-            }
-        },
-        dismissButton = {
+        actions = {
             OutlinedButton(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(20.dp),
@@ -1528,6 +1570,98 @@ fun OrderSuccessDialog(
             ) {
                 Text("Close")
             }
+            Button(
+                onClick = onTrackOrder,
+                interactionSource = trackInteraction,
+                colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(trackInteraction, pressedScale = 0.95f)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Track Order Now")
+                }
+            }
         }
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = "Your order has been recorded in the iCASE system. Our logistics team is preparing it for shipment.",
+                fontSize = spec.sp(13),
+                color = Color.DarkGray
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = BackgroundLight)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Delivery Type:", fontSize = spec.sp(12), color = Color.Gray)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (displayOrder.deliveryType == "ONE_HOUR") "⚡ 1-Hour Express" else "Home Delivery",
+                            fontSize = spec.sp(12),
+                            fontWeight = FontWeight.Bold,
+                            color = if (displayOrder.deliveryType == "ONE_HOUR") iCaseRed else iCaseBlue
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Total Paid:", fontSize = spec.sp(12), color = Color.Gray)
+                        Text("₹${"%,.0f".format(displayOrder.totalAmount)}", fontSize = spec.sp(12), fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Initial Status:", fontSize = spec.sp(12), color = Color.Gray)
+                        Text(displayOrder.status, fontSize = spec.sp(12), fontWeight = FontWeight.Bold, color = iCaseNavy)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onSendWhatsApp,
+                interactionSource = whatsAppInteraction,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(whatsAppInteraction, pressedScale = 0.95f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    tint = Color(0xFF25D366),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Send WhatsApp Confirmation",
+                    color = Color(0xFF1E293B),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = spec.sp(13)
+                )
+            }
+        }
+    }
 }

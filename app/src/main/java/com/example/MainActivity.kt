@@ -14,7 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -228,38 +230,42 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                     )
                     val initialIsPrimary = initialState::class in primaryTabs
                     val targetIsPrimary = targetState::class in primaryTabs
-                    val duration = 240
+                    val duration = 300
                     val easing = FastOutSlowInEasing
 
                     when {
                         initialIsPrimary && !targetIsPrimary -> {
-                            // Forward push into dedicated sub-page (Shop, ProductDetail, Cart, MyOrders, etc.)
-                            (slideInHorizontally(tween(duration, easing = easing)) { it / 6 } +
-                                fadeIn(tween(220, easing = easing)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(220, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(200, easing = easing)) { -it / 10 } +
-                                    fadeOut(tween(160)))
+                            // Forward push into dedicated sub-page: 300ms fade + subtle upward & forward glide
+                            (slideInVertically(tween(duration, easing = easing)) { it / 22 } +
+                                slideInHorizontally(tween(duration, easing = easing)) { it / 10 } +
+                                fadeIn(tween(duration, easing = easing)) +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(duration, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(220, easing = easing)) { -it / 12 } +
+                                    fadeOut(tween(180)))
                         }
                         !initialIsPrimary && targetIsPrimary -> {
-                            // Pop back to primary tab
-                            (slideInHorizontally(tween(duration, easing = easing)) { -it / 6 } +
-                                fadeIn(tween(220, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(200, easing = easing)) { it / 6 } +
-                                    fadeOut(tween(170)) +
-                                    scaleOut(targetScale = 0.985f, animationSpec = tween(170)))
+                            // Pop back to primary tab: 300ms fade + subtle upward reveal
+                            (slideInVertically(tween(duration, easing = easing)) { it / 24 } +
+                                fadeIn(tween(duration, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(220, easing = easing)) { it / 8 } +
+                                    fadeOut(tween(180)) +
+                                    scaleOut(targetScale = 0.985f, animationSpec = tween(180)))
                         }
                         !initialIsPrimary && !targetIsPrimary -> {
                             // Sub-page to sub-page transition (e.g., Shop -> ProductDetail -> Cart)
-                            (slideInHorizontally(tween(duration, easing = easing)) { it / 7 } +
-                                fadeIn(tween(210, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(180, easing = easing)) { -it / 9 } +
-                                    fadeOut(tween(150)))
+                            (slideInVertically(tween(duration, easing = easing)) { it / 22 } +
+                                slideInHorizontally(tween(duration, easing = easing)) { it / 12 } +
+                                fadeIn(tween(duration, easing = easing))) togetherWith
+                                (slideOutHorizontally(tween(200, easing = easing)) { -it / 10 } +
+                                    fadeOut(tween(170)))
                         }
                         else -> {
-                            // Smooth primary bottom-nav crossfade + subtle scale
-                            (fadeIn(tween(210, easing = easing)) +
-                                scaleIn(initialScale = 0.988f, animationSpec = tween(210, easing = easing))) togetherWith
-                                fadeOut(tween(150))
+                            // Primary tab switching: crisp 300ms fade-in + subtle upward slide
+                            (fadeIn(tween(duration, easing = easing)) +
+                                slideInVertically(tween(duration, easing = easing)) { it / 20 } +
+                                scaleIn(initialScale = 0.99f, animationSpec = tween(duration, easing = easing))) togetherWith
+                                (fadeOut(tween(180, easing = easing)) +
+                                    slideOutVertically(tween(180, easing = easing)) { -it / 30 })
                         }
                     }.using(SizeTransform(clip = false))
                 },
@@ -386,10 +392,9 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
     }
 
     // Concealed Admin Password Modal (triggered only after 5 logo taps)
-    if (showAdminDialog) {
-        ConcealedAdminPasswordDialog(
-            viewModel = viewModel,
-            onDismiss = { viewModel.dismissAdminPasswordDialog() }
-        )
-    }
+    ConcealedAdminPasswordDialog(
+        visible = showAdminDialog,
+        viewModel = viewModel,
+        onDismiss = { viewModel.dismissAdminPasswordDialog() }
+    )
 }

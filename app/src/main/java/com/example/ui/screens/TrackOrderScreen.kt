@@ -74,6 +74,7 @@ import com.example.data.TrackingResult
 import com.example.ui.AppViewModel
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.tilt3dOnEntrance
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -251,7 +252,8 @@ fun TrackOrderScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = spec.horizontalPadding),
+                                .padding(horizontal = spec.horizontalPadding)
+                                .tilt3dOnEntrance(initialTiltX = 7f, initialScale = 0.96f),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
                             shape = RoundedCornerShape(14.dp)
                         ) {
@@ -309,7 +311,10 @@ fun TrackOrderScreen(
                     }
                 }
                 item {
-                    ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                    ResponsiveCenteredBox(
+                        maxWidth = spec.formMaxWidth,
+                        modifier = Modifier.tilt3dOnEntrance(initialTiltX = 7f, initialScale = 0.96f)
+                    ) {
                         Screen9ProductOrderCard(
                             order = res.order,
                             items = res.items,
@@ -341,7 +346,10 @@ fun TrackOrderScreen(
                     }
                 }
                 item {
-                    ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                    ResponsiveCenteredBox(
+                        maxWidth = spec.formMaxWidth,
+                        modifier = Modifier.tilt3dOnEntrance(initialTiltX = 7f, initialScale = 0.96f)
+                    ) {
                         Screen9RepairBookingCard(
                             repair = res.repair,
                             complaints = res.complaints,
@@ -357,7 +365,8 @@ fun TrackOrderScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
+                                    .tilt3dOnEntrance(initialTiltX = 6f, initialScale = 0.97f),
                                 colors = CardDefaults.cardColors(containerColor = Color.White),
                                 border = BorderStroke(1.dp, BorderLight),
                                 shape = RoundedCornerShape(16.dp),
@@ -429,7 +438,8 @@ fun TrackOrderScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+                                    .padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
+                                    .tilt3dOnEntrance(initialTiltX = 6f, initialScale = 0.97f),
                                 colors = CardDefaults.cardColors(containerColor = Color.White),
                                 border = BorderStroke(1.dp, BorderLight),
                                 shape = RoundedCornerShape(16.dp),

@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -708,6 +708,7 @@ fun TemperedGlassFinderCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val addCartInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             val effectiveModel = if (isManualMode) manualModelInput.trim() else selectedModel
@@ -722,11 +723,13 @@ fun TemperedGlassFinderCard(
                                 selectedGlassType
                             )
                         },
+                        interactionSource = addCartInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(addCartInteraction, pressedScale = 0.95f)
                             .testTag("glass_add_to_cart_button")
                     ) {
                         Icon(
@@ -744,6 +747,7 @@ fun TemperedGlassFinderCard(
                         )
                     }
 
+                    val waInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             val effectiveModel = if (isManualMode) manualModelInput.trim() else selectedModel
@@ -762,6 +766,7 @@ fun TemperedGlassFinderCard(
                                 )
                             )
                         },
+                        interactionSource = waInteraction,
                         border = BorderStroke(1.2.dp, Color(0xFF16A34A)),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = Color(0xFFF0FDF4),
@@ -771,6 +776,7 @@ fun TemperedGlassFinderCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(waInteraction, pressedScale = 0.95f)
                             .testTag("glass_whatsapp_order_button")
                     ) {
                         Icon(
@@ -800,294 +806,297 @@ fun TemperedGlassFinderCard(
         )
     }
 
-    if (showModelDialog) {
-        var modalBrandFilter by remember { mutableStateOf(selectedBrand) }
-        val groupedModels = remember(modalBrandFilter, searchQuery, config) {
-            ScreenGuardCatalog.searchGroupedModels(modalBrandFilter, searchQuery, config)
+    var modalBrandFilter by remember { mutableStateOf(selectedBrand) }
+    LaunchedEffect(showModelDialog, selectedBrand) {
+        if (showModelDialog) {
+            modalBrandFilter = selectedBrand
         }
-        val popularQuickModels = remember(modalBrandFilter, config) {
-            ScreenGuardCatalog.popularGlassModels(modalBrandFilter, config)
-        }
-        val listMaxHeight = (spec.availableHeight * 0.40f).coerceIn(170.dp, 320.dp)
+    }
+    val groupedModels = remember(modalBrandFilter, searchQuery, config) {
+        ScreenGuardCatalog.searchGroupedModels(modalBrandFilter, searchQuery, config)
+    }
+    val popularQuickModels = remember(modalBrandFilter, config) {
+        ScreenGuardCatalog.popularGlassModels(modalBrandFilter, config)
+    }
+    val listMaxHeight = (spec.availableHeight * 0.40f).coerceIn(170.dp, 320.dp)
 
-        AlertDialog(
-            onDismissRequest = { showModelDialog = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+    NativeBottomSheetModal(
+        visible = showModelDialog,
+        onDismissRequest = { showModelDialog = false },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (modalBrandFilter.isBlank()) "Select Phone Model" else "$modalBrandFilter Models",
+                    fontSize = spec.sp(17),
+                    fontWeight = FontWeight.Bold,
+                    color = iCaseNavy,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { showModelDialog = false },
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Text(
-                        text = if (modalBrandFilter.isBlank()) "Select Phone Model" else "$modalBrandFilter Models",
-                        fontSize = spec.sp(17),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = Color(0xFF64748B)
                     )
-                    IconButton(
-                        onClick = { showModelDialog = false },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color(0xFF64748B)
+                }
+            }
+        },
+        actions = {
+            TextButton(
+                onClick = { showModelDialog = false },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = modalBrandFilter.isBlank(),
+                    onClick = {
+                        modalBrandFilter = ""
+                        if (selectedBrand.isNotBlank()) {
+                            selectedBrand = ""
+                            selectedModel = ""
+                            manualModelInput = ""
+                            validationMessage = null
+                        }
+                    },
+                    label = { Text("All Brands", fontSize = spec.sp(11)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = iCaseRed,
+                        selectedLabelColor = Color.White
+                    )
+                )
+                activeBrands.forEach { brand ->
+                    FilterChip(
+                        selected = modalBrandFilter.equals(brand, ignoreCase = true),
+                        onClick = {
+                            modalBrandFilter = brand
+                            if (!selectedBrand.equals(brand, ignoreCase = true)) {
+                                selectedBrand = brand
+                                selectedModel = ""
+                                manualModelInput = ""
+                                validationMessage = null
+                            }
+                        },
+                        label = { Text(brand, fontSize = spec.sp(11)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = iCaseNavy,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search iPhone 15, Note 13, S24, Nord 4...") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search model",
+                        tint = Color(0xFF64748B)
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("glass_model_search_input")
+            )
+
+            if (popularQuickModels.isNotEmpty() && searchQuery.isBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Popular Models (Quick Select)",
+                    fontSize = spec.sp(11),
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF475569)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    popularQuickModels.forEach { (brandName, modelName) ->
+                        val isCurrent = selectedBrand == brandName && selectedModel == modelName
+                        FilterChip(
+                            selected = isCurrent,
+                            onClick = {
+                                selectedBrand = brandName
+                                selectedModel = modelName
+                                manualModelInput = ""
+                                validationMessage = null
+                                showModelDialog = false
+                            },
+                            label = {
+                                Text(
+                                    text = modelName,
+                                    fontSize = spec.sp(11),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = iCaseNavy,
+                                selectedLabelColor = Color.White,
+                                containerColor = Color(0xFFF1F5F9),
+                                labelColor = iCaseNavy
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.testTag(
+                                "glass_quick_chip_${modelName.lowercase().replace(" ", "_")}"
+                            )
                         )
                     }
                 }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = modalBrandFilter.isBlank(),
-                            onClick = {
-                                modalBrandFilter = ""
-                                if (selectedBrand.isNotBlank()) {
-                                    selectedBrand = ""
-                                    selectedModel = ""
-                                    manualModelInput = ""
-                                    validationMessage = null
-                                }
-                            },
-                            label = { Text("All Brands", fontSize = spec.sp(11)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = iCaseRed,
-                                selectedLabelColor = Color.White
-                            )
-                        )
-                        activeBrands.forEach { brand ->
-                            FilterChip(
-                                selected = modalBrandFilter.equals(brand, ignoreCase = true),
-                                onClick = {
-                                    modalBrandFilter = brand
-                                    if (!selectedBrand.equals(brand, ignoreCase = true)) {
-                                        selectedBrand = brand
-                                        selectedModel = ""
-                                        manualModelInput = ""
-                                        validationMessage = null
-                                    }
-                                },
-                                label = { Text(brand, fontSize = spec.sp(11)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = iCaseNavy,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
-                    }
+            }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search iPhone 15, Note 13, S24, Nord 4...") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search model",
-                                tint = Color(0xFF64748B)
-                            )
-                        },
-                        trailingIcon = if (searchQuery.isNotBlank()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(imageVector = Icons.Default.Close, contentDescription = "Clear")
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("glass_model_search_input")
-                    )
-
-                    if (popularQuickModels.isNotEmpty() && searchQuery.isBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listMaxHeight)
+            ) {
+                if (groupedModels.isEmpty()) {
+                    item {
                         Text(
-                            text = "Popular Models (Quick Select)",
-                            fontSize = spec.sp(11),
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF475569)
+                            text = "No preset model matches \"$searchQuery\". Use Other Model below to type it manually.",
+                            fontSize = spec.sp(12.5f),
+                            color = Color(0xFF64748B),
+                            modifier = Modifier.padding(vertical = 10.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            popularQuickModels.forEach { (brandName, modelName) ->
-                                val isCurrent = selectedBrand == brandName && selectedModel == modelName
-                                FilterChip(
-                                    selected = isCurrent,
-                                    onClick = {
+                    }
+                } else {
+                    groupedModels.forEach { (brandName, models) ->
+                        item(key = "header_$brandName") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF1F5F9))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = brandName,
+                                    fontSize = spec.sp(11.5f),
+                                    fontWeight = FontWeight.Black,
+                                    color = iCaseBlue
+                                )
+                            }
+                        }
+                        items(models, key = { "${brandName}_$it" }) { modelName ->
+                            val isCurrent = selectedBrand == brandName && selectedModel == modelName
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
+                                    .smoothPressClickable(pressedScale = 0.97f) {
                                         selectedBrand = brandName
                                         selectedModel = modelName
                                         manualModelInput = ""
                                         validationMessage = null
                                         showModelDialog = false
-                                    },
-                                    label = {
-                                        Text(
-                                            text = modelName,
-                                            fontSize = spec.sp(11),
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = iCaseNavy,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = Color(0xFFF1F5F9),
-                                        labelColor = iCaseNavy
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.testTag(
-                                        "glass_quick_chip_${modelName.lowercase().replace(" ", "_")}"
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = listMaxHeight)
-                    ) {
-                        if (groupedModels.isEmpty()) {
-                            item {
-                                Text(
-                                    text = "No preset model matches \"$searchQuery\". Use Other Model below to type it manually.",
-                                    fontSize = spec.sp(12.5f),
-                                    color = Color(0xFF64748B),
-                                    modifier = Modifier.padding(vertical = 10.dp)
-                                )
-                            }
-                        } else {
-                            groupedModels.forEach { (brandName, models) ->
-                                item(key = "header_$brandName") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(Color(0xFFF1F5F9))
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = brandName,
-                                            fontSize = spec.sp(11.5f),
-                                            fontWeight = FontWeight.Black,
-                                            color = iCaseBlue
-                                        )
                                     }
-                                }
-                                items(models, key = { "${brandName}_$it" }) { modelName ->
-                                    val isCurrent = selectedBrand == brandName && selectedModel == modelName
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
-                                            .clickable {
-                                                selectedBrand = brandName
-                                                selectedModel = modelName
-                                                manualModelInput = ""
-                                                validationMessage = null
-                                                showModelDialog = false
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                                            .testTag("glass_option_${modelName.lowercase().replace(" ", "_")}"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = modelName,
-                                            fontSize = spec.sp(13.5f),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = iCaseNavy,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (isCurrent) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected",
-                                                tint = iCaseBlue,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(color = Color(0xFFF1F5F9))
-                                }
-                            }
-                        }
-
-                        item(key = "other_model_manual") {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isManualMode) Color(0xFFFFECEE) else Color(0xFFF8FAFC))
-                                    .clickable {
-                                        selectedBrand = ""
-                                        selectedModel = ScreenGuardCatalog.OTHER_MODEL_OPTION
-                                        if (manualModelInput.isBlank() && searchQuery.isNotBlank()) {
-                                            manualModelInput = searchQuery.trim()
-                                        }
-                                        validationMessage = null
-                                        showModelDialog = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                                    .testTag("glass_other_model_option"),
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    .testTag("glass_option_${modelName.lowercase().replace(" ", "_")}"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = ScreenGuardCatalog.OTHER_MODEL_OPTION,
-                                        fontSize = spec.sp(13.5f),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseRed
-                                    )
-                                    Text(
-                                        text = "Can't find your device? Type exact model & add to cart",
-                                        fontSize = spec.sp(11),
-                                        color = Color(0xFF64748B)
+                                Text(
+                                    text = modelName,
+                                    fontSize = spec.sp(13.5f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iCaseNavy,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isCurrent) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = iCaseBlue,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Default.PhoneAndroid,
-                                    contentDescription = "Manual model",
-                                    tint = iCaseRed,
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showModelDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
+
+                item(key = "other_model_manual") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isManualMode) Color(0xFFFFECEE) else Color(0xFFF8FAFC))
+                            .smoothPressClickable(pressedScale = 0.97f) {
+                                selectedBrand = ""
+                                selectedModel = ScreenGuardCatalog.OTHER_MODEL_OPTION
+                                if (manualModelInput.isBlank() && searchQuery.isNotBlank()) {
+                                    manualModelInput = searchQuery.trim()
+                                }
+                                validationMessage = null
+                                showModelDialog = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("glass_other_model_option"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ScreenGuardCatalog.OTHER_MODEL_OPTION,
+                                fontSize = spec.sp(13.5f),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseRed
+                            )
+                            Text(
+                                text = "Can't find your device? Type exact model & add to cart",
+                                fontSize = spec.sp(11),
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = "Manual model",
+                            tint = iCaseRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-        )
+        }
     }
 }
 
@@ -1602,15 +1611,18 @@ fun CameraLensProtectionCard(
                                 color = Color(0xFF047857)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
+                            val comboInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
                                     onAddComboToCart(gBrand, gModel, gType, selectedBrand, selectedModel)
                                 },
+                                interactionSource = comboInteraction,
                                 colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
+                                    .smoothPressScale(comboInteraction, pressedScale = 0.95f)
                                     .testTag("camera_lens_combo_add_button")
                             ) {
                                 Icon(
@@ -1644,257 +1656,260 @@ fun CameraLensProtectionCard(
         )
     }
 
-    if (showModelDialog) {
-        var modalBrandFilter by remember { mutableStateOf(selectedBrand) }
-        val groupedModels = remember(modalBrandFilter, searchQuery, config) {
-            ScreenGuardCatalog.searchCameraLensModels(modalBrandFilter, searchQuery, config)
+    var modalBrandFilter by remember { mutableStateOf(selectedBrand) }
+    LaunchedEffect(showModelDialog, selectedBrand) {
+        if (showModelDialog) {
+            modalBrandFilter = selectedBrand
         }
-        val popularQuickCameraModels = remember(modalBrandFilter, config) {
-            ScreenGuardCatalog.popularCameraLensModels(modalBrandFilter, config)
-        }
-        val listMaxHeight = (spec.availableHeight * 0.40f).coerceIn(170.dp, 320.dp)
+    }
+    val groupedModels = remember(modalBrandFilter, searchQuery, config) {
+        ScreenGuardCatalog.searchCameraLensModels(modalBrandFilter, searchQuery, config)
+    }
+    val popularQuickCameraModels = remember(modalBrandFilter, config) {
+        ScreenGuardCatalog.popularCameraLensModels(modalBrandFilter, config)
+    }
+    val listMaxHeight = (spec.availableHeight * 0.40f).coerceIn(170.dp, 320.dp)
 
-        AlertDialog(
-            onDismissRequest = { showModelDialog = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+    NativeBottomSheetModal(
+        visible = showModelDialog,
+        onDismissRequest = { showModelDialog = false },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Camera Lens Models",
+                    fontSize = spec.sp(17),
+                    fontWeight = FontWeight.Bold,
+                    color = iCaseNavy,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { showModelDialog = false },
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Text(
-                        text = "Camera Lens Models",
-                        fontSize = spec.sp(17),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy,
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = Color(0xFF64748B)
                     )
-                    IconButton(
-                        onClick = { showModelDialog = false },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color(0xFF64748B)
+                }
+            }
+        },
+        actions = {
+            TextButton(
+                onClick = { showModelDialog = false },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = modalBrandFilter.isBlank(),
+                    onClick = {
+                        modalBrandFilter = ""
+                        if (selectedBrand.isNotBlank()) {
+                            selectedBrand = ""
+                            selectedModel = ""
+                        }
+                    },
+                    label = { Text("All Eligible", fontSize = spec.sp(11)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = iCaseRed,
+                        selectedLabelColor = Color.White
+                    )
+                )
+                activeCameraBrands.forEach { brand ->
+                    FilterChip(
+                        selected = modalBrandFilter.equals(brand, ignoreCase = true),
+                        onClick = {
+                            modalBrandFilter = brand
+                            if (!selectedBrand.equals(brand, ignoreCase = true)) {
+                                selectedBrand = brand
+                                selectedModel = ""
+                            }
+                        },
+                        label = { Text(brand, fontSize = spec.sp(11)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = iCaseNavy,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search iPhone 15 Pro, S24 Ultra, S25...") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search camera lens model",
+                        tint = Color(0xFF64748B)
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("camera_lens_search_input")
+            )
+
+            if (popularQuickCameraModels.isNotEmpty() && searchQuery.isBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Popular Models (Quick Select)",
+                    fontSize = spec.sp(11),
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF475569)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    popularQuickCameraModels.forEach { (brandName, modelName) ->
+                        val isCurrent = selectedBrand == brandName && selectedModel == modelName
+                        FilterChip(
+                            selected = isCurrent,
+                            onClick = {
+                                selectedBrand = brandName
+                                selectedModel = modelName
+                                showModelDialog = false
+                            },
+                            label = {
+                                Text(
+                                    text = modelName,
+                                    fontSize = spec.sp(11),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = iCaseNavy,
+                                selectedLabelColor = Color.White,
+                                containerColor = Color(0xFFF1F5F9),
+                                labelColor = iCaseNavy
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.testTag(
+                                "camera_quick_chip_${modelName.lowercase().replace(" ", "_")}"
+                            )
                         )
                     }
                 }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = modalBrandFilter.isBlank(),
-                            onClick = {
-                                modalBrandFilter = ""
-                                if (selectedBrand.isNotBlank()) {
-                                    selectedBrand = ""
-                                    selectedModel = ""
-                                }
-                            },
-                            label = { Text("All Eligible", fontSize = spec.sp(11)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = iCaseRed,
-                                selectedLabelColor = Color.White
-                            )
-                        )
-                        activeCameraBrands.forEach { brand ->
-                            FilterChip(
-                                selected = modalBrandFilter.equals(brand, ignoreCase = true),
-                                onClick = {
-                                    modalBrandFilter = brand
-                                    if (!selectedBrand.equals(brand, ignoreCase = true)) {
-                                        selectedBrand = brand
-                                        selectedModel = ""
-                                    }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listMaxHeight)
+            ) {
+                if (groupedModels.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFFEF2F2))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = if (searchQuery.isNotBlank()) {
+                                    "Camera Lens Protector is not available for \"${searchQuery.trim()}\"."
+                                } else {
+                                    "No Camera Lens models matched."
                                 },
-                                label = { Text(brand, fontSize = spec.sp(11)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = iCaseNavy,
-                                    selectedLabelColor = Color.White
-                                )
+                                fontSize = spec.sp(12.5f),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseRed
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Camera Lens Protection is available exclusively for iPhone and Samsung S Series models (S20 – S25 & Ultra).",
+                                fontSize = spec.sp(11.5f),
+                                color = Color(0xFF7F1D1D)
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search iPhone 15 Pro, S24 Ultra, S25...") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search camera lens model",
-                                tint = Color(0xFF64748B)
-                            )
-                        },
-                        trailingIcon = if (searchQuery.isNotBlank()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(imageVector = Icons.Default.Close, contentDescription = "Clear")
-                                }
+                } else {
+                    groupedModels.forEach { (brandName, models) ->
+                        item(key = "cam_header_$brandName") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF1F5F9))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = brandName,
+                                    fontSize = spec.sp(11.5f),
+                                    fontWeight = FontWeight.Black,
+                                    color = iCaseBlue
+                                )
                             }
-                        } else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("camera_lens_search_input")
-                    )
-
-                    if (popularQuickCameraModels.isNotEmpty() && searchQuery.isBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Popular Models (Quick Select)",
-                            fontSize = spec.sp(11),
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF475569)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            popularQuickCameraModels.forEach { (brandName, modelName) ->
-                                val isCurrent = selectedBrand == brandName && selectedModel == modelName
-                                FilterChip(
-                                    selected = isCurrent,
-                                    onClick = {
+                        }
+                        items(models, key = { "cam_${brandName}_$it" }) { modelName ->
+                            val isCurrent = selectedBrand == brandName && selectedModel == modelName
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
+                                    .smoothPressClickable(pressedScale = 0.97f) {
                                         selectedBrand = brandName
                                         selectedModel = modelName
                                         showModelDialog = false
-                                    },
-                                    label = {
-                                        Text(
-                                            text = modelName,
-                                            fontSize = spec.sp(11),
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = iCaseNavy,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = Color(0xFFF1F5F9),
-                                        labelColor = iCaseNavy
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.testTag(
-                                        "camera_quick_chip_${modelName.lowercase().replace(" ", "_")}"
-                                    )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = modelName,
+                                    fontSize = spec.sp(13.5f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iCaseNavy,
+                                    modifier = Modifier.weight(1f)
                                 )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = listMaxHeight)
-                    ) {
-                        if (groupedModels.isEmpty()) {
-                            item {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFFFEF2F2))
-                                        .padding(12.dp)
-                                ) {
-                                    Text(
-                                        text = if (searchQuery.isNotBlank()) {
-                                            "Camera Lens Protector is not available for \"${searchQuery.trim()}\"."
-                                        } else {
-                                            "No Camera Lens models matched."
-                                        },
-                                        fontSize = spec.sp(12.5f),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseRed
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Camera Lens Protection is available exclusively for iPhone and Samsung S Series models (S20 – S25 & Ultra).",
-                                        fontSize = spec.sp(11.5f),
-                                        color = Color(0xFF7F1D1D)
+                                if (isCurrent) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = iCaseBlue,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
-                        } else {
-                            groupedModels.forEach { (brandName, models) ->
-                                item(key = "cam_header_$brandName") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(Color(0xFFF1F5F9))
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = brandName,
-                                            fontSize = spec.sp(11.5f),
-                                            fontWeight = FontWeight.Black,
-                                            color = iCaseBlue
-                                        )
-                                    }
-                                }
-                                items(models, key = { "cam_${brandName}_$it" }) { modelName ->
-                                    val isCurrent = selectedBrand == brandName && selectedModel == modelName
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
-                                            .clickable {
-                                                selectedBrand = brandName
-                                                selectedModel = modelName
-                                                showModelDialog = false
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = modelName,
-                                            fontSize = spec.sp(13.5f),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = iCaseNavy,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (isCurrent) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected",
-                                                tint = iCaseBlue,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(color = Color(0xFFF1F5F9))
-                                }
-                            }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
                         }
                     }
-                }
-            },
-                    confirmButton = {
-                TextButton(
-                    onClick = { showModelDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
                 }
             }
-        )
+        }
     }
 }
 
@@ -2533,111 +2548,109 @@ fun PouchesFinderCard(
         )
     }
 
-    if (showModelDialog && !isOtherAndroid) {
-        val matchingModels = remember(selectedTab, searchQuery, config) {
-            ScreenGuardCatalog.searchPouchModels(selectedTab, searchQuery, config)
-        }
-        val listMaxHeight = (spec.availableHeight * 0.42f).coerceIn(180.dp, 340.dp)
+    val matchingModels = remember(selectedTab, searchQuery, config) {
+        ScreenGuardCatalog.searchPouchModels(selectedTab, searchQuery, config)
+    }
+    val listMaxHeight = (spec.availableHeight * 0.42f).coerceIn(180.dp, 340.dp)
 
-        AlertDialog(
-            onDismissRequest = { showModelDialog = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "$selectedTab Pouch Models",
-                        fontSize = spec.sp(17),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { showModelDialog = false },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF64748B))
-                    }
-                }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search $selectedTab model...") },
-                        leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = Color(0xFF64748B)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pouch_model_search_input")
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = listMaxHeight)
-                    ) {
-                        if (matchingModels.isEmpty()) {
-                            item {
-                                Text(
-                                    text = "No matching $selectedTab model found.",
-                                    fontSize = spec.sp(12.5f),
-                                    color = Color(0xFF64748B),
-                                    modifier = Modifier.padding(vertical = 10.dp)
-                                )
-                            }
-                        } else {
-                            items(matchingModels, key = { "pouch_${selectedTab}_$it" }) { modelName ->
-                                val isCurrent = selectedModel == modelName
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
-                                        .clickable {
-                                            selectedModel = modelName
-                                            validationMessage = null
-                                            showModelDialog = false
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = modelName,
-                                        fontSize = spec.sp(13.5f),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = iCaseNavy,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (isCurrent) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = iCaseBlue,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(color = Color(0xFFF1F5F9))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
+    NativeBottomSheetModal(
+        visible = showModelDialog && !isOtherAndroid,
+        onDismissRequest = { showModelDialog = false },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$selectedTab Pouch Models",
+                    fontSize = spec.sp(17),
+                    fontWeight = FontWeight.Bold,
+                    color = iCaseNavy,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
                     onClick = { showModelDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF64748B))
                 }
             }
-        )
+        },
+        actions = {
+            TextButton(
+                onClick = { showModelDialog = false },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Close", fontWeight = FontWeight.Bold, color = iCaseNavy)
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search $selectedTab model...") },
+                leadingIcon = { Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = Color(0xFF64748B)) },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pouch_model_search_input")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listMaxHeight)
+            ) {
+                if (matchingModels.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No matching $selectedTab model found.",
+                            fontSize = spec.sp(12.5f),
+                            color = Color(0xFF64748B),
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+                    }
+                } else {
+                    items(matchingModels, key = { "pouch_${selectedTab}_$it" }) { modelName ->
+                        val isCurrent = selectedModel == modelName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .background(if (isCurrent) iCaseLightBlue else Color.Transparent)
+                                .smoothPressClickable(pressedScale = 0.97f) {
+                                    selectedModel = modelName
+                                    validationMessage = null
+                                    showModelDialog = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = modelName,
+                                fontSize = spec.sp(13.5f),
+                                fontWeight = FontWeight.SemiBold,
+                                color = iCaseNavy,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isCurrent) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = iCaseBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2819,7 +2832,8 @@ fun SampleVideoPreviewModal(
         }
     }
 
-    AlertDialog(
+    NativeBottomSheetModal(
+        visible = true,
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -2849,123 +2863,121 @@ fun SampleVideoPreviewModal(
                     )
                 }
             }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!hasError) {
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    videoViewRef = this
-                                    setVideoURI(Uri.parse(ScreenGuardCatalog.SAMPLE_GUARD_VIDEO_URL))
-                                    setOnPreparedListener { mp ->
-                                        mp.isLooping = true
-                                        isBuffering = false
-                                        if (isPlaying) start()
-                                    }
-                                    setOnErrorListener { _, _, _ ->
-                                        isBuffering = false
-                                        hasError = true
-                                        true
-                                    }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!hasError) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                videoViewRef = this
+                                setVideoURI(Uri.parse(ScreenGuardCatalog.SAMPLE_GUARD_VIDEO_URL))
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = true
+                                    isBuffering = false
+                                    if (isPlaying) start()
                                 }
-                            },
-                            update = { vv ->
-                                if (isPlaying && !vv.isPlaying && !isBuffering && !hasError) {
-                                    vv.start()
-                                } else if (!isPlaying && vv.isPlaying) {
-                                    vv.pause()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    if (isBuffering && !hasError) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                    }
-
-                    if (hasError) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = iCaseGold,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Demo preview unavailable offline. Connect to internet or update sample video clip.",
-                                fontSize = spec.sp(12),
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = {
-                            val vv = videoViewRef
-                            if (vv != null && !hasError) {
-                                if (isPlaying) {
-                                    vv.pause()
-                                    isPlaying = false
-                                } else {
-                                    vv.start()
-                                    isPlaying = true
+                                setOnErrorListener { _, _, _ ->
+                                    isBuffering = false
+                                    hasError = true
+                                    true
                                 }
                             }
                         },
-                        enabled = !hasError,
-                        colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("video_play_pause_button")
+                        update = { vv ->
+                            if (isPlaying && !vv.isPlaying && !isBuffering && !hasError) {
+                                vv.start()
+                            } else if (!isPlaying && vv.isPlaying) {
+                                vv.pause()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (isBuffering && !hasError) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                }
+
+                if (hasError) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(16.dp)
                     ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause Video" else "Play Video",
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = iCaseGold,
+                            modifier = Modifier.size(32.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (isPlaying) "Pause" else "Play",
-                            fontWeight = FontWeight.Bold
+                            text = "Demo preview unavailable offline. Connect to internet or update sample video clip.",
+                            fontSize = spec.sp(12),
+                            color = Color.White
                         )
-                    }
-
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("Done", color = iCaseNavy, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        },
-        confirmButton = {}
-    )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        val vv = videoViewRef
+                        if (vv != null && !hasError) {
+                            if (isPlaying) {
+                                vv.pause()
+                                isPlaying = false
+                            } else {
+                                vv.start()
+                                isPlaying = true
+                            }
+                        }
+                    },
+                    enabled = !hasError,
+                    colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("video_play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause Video" else "Play Video",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isPlaying) "Pause" else "Play",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Done", color = iCaseNavy, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -3216,7 +3228,8 @@ fun VerifiedReviewDialog(
     val isEligible = verificationResult is ReviewVerificationResult.EligibleProduct ||
         verificationResult is ReviewVerificationResult.EligibleService
 
-    AlertDialog(
+    NativeBottomSheetModal(
+        visible = true,
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -3226,184 +3239,15 @@ fun VerifiedReviewDialog(
                 color = iCaseNavy
             )
         },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Only completed orders or repairs can submit verified feedback.",
-                    fontSize = spec.sp(12),
-                    color = Color(0xFF64748B)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = referenceId,
-                        onValueChange = {
-                            referenceId = it
-                            verificationResult = null
-                            formError = null
-                        },
-                        label = { Text("Order / Service ID") },
-                        placeholder = { Text("e.g. ORD-10294 or REP-5819") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("review_ref_id_input")
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { verifyNow(referenceId) },
-                        enabled = !isVerifying,
-                        colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 52.dp)
-                            .testTag("verify_review_id_button")
-                    ) {
-                        if (isVerifying) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Verify", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                when (val res = verificationResult) {
-                    is ReviewVerificationResult.NotFound -> {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "No order or repair found matching \"${referenceId.trim()}\".",
-                            fontSize = spec.sp(12),
-                            color = iCaseRed,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    is ReviewVerificationResult.NotCompleted -> {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Order/Service status is \"${res.currentStatus}\". Reviews open once completed/delivered.",
-                            fontSize = spec.sp(12),
-                            color = iCaseRed,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    is ReviewVerificationResult.EligibleProduct -> {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFE8FDF2))
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "Verified Purchase: ${res.targetTitle}\nProduct reviews are published after Admin approval.",
-                                fontSize = spec.sp(11.5f),
-                                color = Color(0xFF065F46),
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    is ReviewVerificationResult.EligibleService -> {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(iCaseLightBlue)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "Verified Repair: ${res.targetTitle}\nService feedback is private for iCASE Admin review only.",
-                                fontSize = spec.sp(11.5f),
-                                color = iCaseNavy,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    null -> {}
-                }
-
-                if (isEligible) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = customerName,
-                        onValueChange = {
-                            customerName = it
-                            formError = null
-                        },
-                        label = { Text("Your Name") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("review_customer_name_input")
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Your Rating",
-                        fontSize = spec.sp(12),
-                        fontWeight = FontWeight.SemiBold,
-                        color = iCaseNavy
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        for (star in 1..5) {
-                            IconButton(
-                                onClick = { rating = star },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("review_star_$star")
-                            ) {
-                                Icon(
-                                    imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
-                                    contentDescription = "Rate $star stars",
-                                    tint = if (star <= rating) iCaseGold else Color(0xFFCBD5E1),
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = comment,
-                        onValueChange = {
-                            comment = it
-                            formError = null
-                        },
-                        label = { Text("Share your feedback") },
-                        placeholder = { Text("How was the quality / service?") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("review_comment_input")
-                    )
-                }
-
-                if (formError != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = formError!!,
-                        fontSize = spec.sp(12),
-                        color = iCaseRed,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cancel", color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
             }
-        },
-        confirmButton = {
             if (isEligible) {
+                val submitInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         if (comment.trim().isBlank()) {
@@ -3431,22 +3275,191 @@ fun VerifiedReviewDialog(
                         }
                     },
                     enabled = !isSubmitting,
+                    interactionSource = submitInteraction,
                     colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
+                        .smoothPressScale(submitInteraction, enabled = !isSubmitting, pressedScale = 0.95f)
                         .testTag("submit_verified_review_button")
                 ) {
                     Text(if (isSubmitting) "Submitting..." else "Submit Review", fontWeight = FontWeight.Bold)
                 }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Only completed orders or repairs can submit verified feedback.",
+                fontSize = spec.sp(12),
+                color = Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Cancel", color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = referenceId,
+                    onValueChange = {
+                        referenceId = it
+                        verificationResult = null
+                        formError = null
+                    },
+                    label = { Text("Order / Service ID") },
+                    placeholder = { Text("e.g. ORD-10294 or REP-5819") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("review_ref_id_input")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { verifyNow(referenceId) },
+                    enabled = !isVerifying,
+                    colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 52.dp)
+                        .testTag("verify_review_id_button")
+                ) {
+                    if (isVerifying) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Verify", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            when (val res = verificationResult) {
+                is ReviewVerificationResult.NotFound -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "No order or repair found matching \"${referenceId.trim()}\".",
+                        fontSize = spec.sp(12),
+                        color = iCaseRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                is ReviewVerificationResult.NotCompleted -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Order/Service status is \"${res.currentStatus}\". Reviews open once completed/delivered.",
+                        fontSize = spec.sp(12),
+                        color = iCaseRed,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                is ReviewVerificationResult.EligibleProduct -> {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFE8FDF2))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Verified Purchase: ${res.targetTitle}\nProduct reviews are published after Admin approval.",
+                            fontSize = spec.sp(11.5f),
+                            color = Color(0xFF065F46),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                is ReviewVerificationResult.EligibleService -> {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(iCaseLightBlue)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Verified Repair: ${res.targetTitle}\nService feedback is private for iCASE Admin review only.",
+                            fontSize = spec.sp(11.5f),
+                            color = iCaseNavy,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                null -> {}
+            }
+
+            if (isEligible) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = customerName,
+                    onValueChange = {
+                        customerName = it
+                        formError = null
+                    },
+                    label = { Text("Your Name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("review_customer_name_input")
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Your Rating",
+                    fontSize = spec.sp(12),
+                    fontWeight = FontWeight.SemiBold,
+                    color = iCaseNavy
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    for (star in 1..5) {
+                        IconButton(
+                            onClick = { rating = star },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("review_star_$star")
+                        ) {
+                            Icon(
+                                imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
+                                contentDescription = "Rate $star stars",
+                                tint = if (star <= rating) iCaseGold else Color(0xFFCBD5E1),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = {
+                        comment = it
+                        formError = null
+                    },
+                    label = { Text("Share your feedback") },
+                    placeholder = { Text("How was the quality / service?") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("review_comment_input")
+                )
+            }
+
+            if (formError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = formError!!,
+                    fontSize = spec.sp(12),
+                    color = iCaseRed,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
-    )
+    }
 }

@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -76,6 +79,7 @@ import com.example.data.ReviewEligibilityHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
 import com.example.ui.components.VerifiedReviewDialog
+import com.example.ui.components.smoothPressClickable
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -240,6 +244,7 @@ fun MyOrdersScreen(
     val customerProfile by viewModel.customerProfile.collectAsState()
     var reviewOrderRef by remember { mutableStateOf<String?>(null) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf("All") }
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     Column(
@@ -314,18 +319,89 @@ fun MyOrdersScreen(
                 }
             }
         } else {
+            val filteredOrders = remember(myOrders, statusFilter) {
+                when (statusFilter) {
+                    "Active" -> myOrders.filter { !it.status.equals("Delivered", ignoreCase = true) }
+                    "Delivered" -> myOrders.filter { it.status.equals("Delivered", ignoreCase = true) }
+                    else -> myOrders
+                }
+            }
+            if (myOrders.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = spec.horizontalPadding, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("All", "Active", "Delivered").forEach { tab ->
+                        val selected = statusFilter == tab
+                        Surface(
+                            color = if (selected) iCaseNavy else SurfaceSubtle,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, if (selected) iCaseNavy else BorderLight),
+                            modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                statusFilter = tab
+                            }
+                        ) {
+                            Text(
+                                text = tab,
+                                fontSize = spec.sp(12),
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else iCaseNavy,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = BorderLight)
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = spec.horizontalPadding, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(myOrders, key = { it.id }) { order ->
+                if (filteredOrders.isEmpty()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "No $statusFilter orders found",
+                                        fontSize = spec.sp(15),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseNavy
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { statusFilter = "All" },
+                                        modifier = Modifier.heightIn(min = 44.dp)
+                                    ) {
+                                        Text("Show All Orders")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                items(filteredOrders, key = { it.id }) { order ->
                     val items = JsonHelper.parseOrderItems(order.itemsJson)
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onTrackOrder(order.id) }
+                                .smoothPressClickable(pressedScale = 0.985f) { onTrackOrder(order.id) }
                                 .testTag("my_order_card_${order.id}"),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -473,6 +549,7 @@ fun MyRepairsScreen(
     val customerProfile by viewModel.customerProfile.collectAsState()
     var reviewRepairRef by remember { mutableStateOf<String?>(null) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf("All") }
 
     Column(
         modifier = modifier
@@ -546,18 +623,89 @@ fun MyRepairsScreen(
                 }
             }
         } else {
+            val filteredRepairs = remember(myRepairs, statusFilter) {
+                when (statusFilter) {
+                    "Active" -> myRepairs.filter { !it.status.equals("Delivered", ignoreCase = true) }
+                    "Delivered" -> myRepairs.filter { it.status.equals("Delivered", ignoreCase = true) }
+                    else -> myRepairs
+                }
+            }
+            if (myRepairs.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = spec.horizontalPadding, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("All", "Active", "Delivered").forEach { tab ->
+                        val selected = statusFilter == tab
+                        Surface(
+                            color = if (selected) iCaseNavy else SurfaceSubtle,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, if (selected) iCaseNavy else BorderLight),
+                            modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                statusFilter = tab
+                            }
+                        ) {
+                            Text(
+                                text = tab,
+                                fontSize = spec.sp(12),
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else iCaseNavy,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = BorderLight)
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = spec.horizontalPadding, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(myRepairs, key = { it.id }) { repair ->
+                if (filteredRepairs.isEmpty()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "No $statusFilter repair bookings",
+                                        fontSize = spec.sp(15),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseNavy
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { statusFilter = "All" },
+                                        modifier = Modifier.heightIn(min = 44.dp)
+                                    ) {
+                                        Text("Show All Repairs")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                items(filteredRepairs, key = { it.id }) { repair ->
                     val complaints = JsonHelper.parseComplaints(repair.complaintsJson)
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onTrackRepair(repair.id) }
+                                .smoothPressClickable(pressedScale = 0.985f) { onTrackRepair(repair.id) }
                                 .testTag("my_repair_card_${repair.id}"),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -981,7 +1129,7 @@ fun WishlistScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onProductClick(product) }
+                                .smoothPressClickable(pressedScale = 0.985f) { onProductClick(product) }
                                 .testTag("wishlist_item_${product.id}"),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),

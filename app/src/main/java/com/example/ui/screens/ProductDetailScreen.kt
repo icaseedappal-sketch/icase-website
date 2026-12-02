@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +54,6 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -95,7 +95,10 @@ import com.example.data.ReviewEntity
 import com.example.data.ReviewRatingHelper
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
+import com.example.ui.components.NativeBottomSheetModal
+import com.example.ui.components.interactive3dTilt
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -436,11 +439,15 @@ private fun ProductHeroImageCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.interactive3dTilt(
+            maxTiltX = 9f,
+            maxTiltY = 13f,
+            ambientMotion = true
+        ),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             com.example.ui.components.PouchThumbImage(
@@ -535,6 +542,26 @@ private fun ProductHeroImageCard(
                         softWrap = false
                     )
                 }
+            }
+
+            // Subtle 3D interactive hint pill at bottom-end
+            Surface(
+                color = iCaseNavy.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = "3D • Drag to Tilt",
+                    fontSize = spec.sp(10.5f),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
@@ -745,9 +772,11 @@ private fun ProductDetailContentBody(
                         onIncrease = onIncreaseQty,
                         spec = spec
                     )
+                    val stackedAddInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onAddToCart,
                         enabled = liveProduct.inStock,
+                        interactionSource = stackedAddInteraction,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = iCaseRed,
                             disabledContainerColor = Color(0xFFCBD5E1)
@@ -756,6 +785,7 @@ private fun ProductDetailContentBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(stackedAddInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
                             .testTag("detail_add_to_cart")
                     ) {
                         Text(
@@ -780,9 +810,11 @@ private fun ProductDetailContentBody(
                         spec = spec
                     )
                     Spacer(modifier = Modifier.width(12.dp))
+                    val rowAddInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onAddToCart,
                         enabled = liveProduct.inStock,
+                        interactionSource = rowAddInteraction,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = iCaseRed,
                             disabledContainerColor = Color(0xFFCBD5E1)
@@ -791,6 +823,7 @@ private fun ProductDetailContentBody(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(rowAddInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
                             .testTag("detail_add_to_cart")
                     ) {
                         Text(
@@ -809,9 +842,11 @@ private fun ProductDetailContentBody(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Full width Dark Navy Pill Button: Buy Now
+        val buyNowInteraction = remember { MutableInteractionSource() }
         Button(
             onClick = onBuyNow,
             enabled = liveProduct.inStock,
+            interactionSource = buyNowInteraction,
             colors = ButtonDefaults.buttonColors(
                 containerColor = iCaseNavy,
                 disabledContainerColor = Color(0xFF94A3B8)
@@ -820,6 +855,7 @@ private fun ProductDetailContentBody(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
+                .smoothPressScale(buyNowInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
                 .testTag("detail_buy_now")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -843,13 +879,16 @@ private fun ProductDetailContentBody(
 
         if (liveProduct.videoUrl.isNotBlank()) {
             var showProductVideoDialog by remember { mutableStateOf(false) }
+            val watchVideoInteraction = remember { MutableInteractionSource() }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { showProductVideoDialog = true },
+                interactionSource = watchVideoInteraction,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .smoothPressScale(watchVideoInteraction, pressedScale = 0.95f)
                     .testTag("detail_watch_video_button")
             ) {
                 Text(
@@ -1193,77 +1232,20 @@ private fun WriteProductReviewDialog(
     var comment by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    NativeBottomSheetModal(
+        visible = true,
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Rate & Review", fontWeight = FontWeight.Bold, color = iCaseNavy)
+                Text("Rate & Review", fontWeight = FontWeight.Bold, color = iCaseNavy, fontSize = spec.sp(18))
                 Text(productName, fontSize = spec.sp(12.5f), color = iCaseBlue, fontWeight = FontWeight.SemiBold)
             }
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Your Star Rating", fontSize = spec.sp(12.5f), fontWeight = FontWeight.Bold, color = iCaseNavy)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (1..5).forEach { star ->
-                        IconButton(
-                            onClick = { rating = star },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("product_review_star_$star")
-                        ) {
-                            Icon(
-                                imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
-                                contentDescription = "$star Star",
-                                tint = if (star <= rating) iCaseGold else Color(0xFFCBD5E1),
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = customerName,
-                    onValueChange = { customerName = it },
-                    label = { Text("Your Name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("product_review_name_input")
-                )
-                OutlinedTextField(
-                    value = comment,
-                    onValueChange = { comment = it },
-                    label = { Text("Write your experience *") },
-                    minLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("product_review_comment_input")
-                )
-                OutlinedTextField(
-                    value = referenceId,
-                    onValueChange = { referenceId = it },
-                    label = { Text("Order ID (Optional, e.g. ORD-12345)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("product_review_ref_input")
-                )
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg!!,
-                        fontSize = spec.sp(12),
-                        color = iCaseRed,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+        actions = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Cancel")
             }
-        },
-        confirmButton = {
+            val submitReviewInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     if (comment.isBlank()) {
@@ -1275,20 +1257,78 @@ private fun WriteProductReviewDialog(
                         errorMsg = msg
                     }
                 },
+                interactionSource = submitReviewInteraction,
                 colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .smoothPressScale(submitReviewInteraction, pressedScale = 0.95f)
                     .testTag("submit_product_review_button")
             ) {
                 Text("Submit Review")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Cancel")
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Your Star Rating", fontSize = spec.sp(12.5f), fontWeight = FontWeight.Bold, color = iCaseNavy)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..5).forEach { star ->
+                    IconButton(
+                        onClick = { rating = star },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("product_review_star_$star")
+                    ) {
+                        Icon(
+                            imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
+                            contentDescription = "$star Star",
+                            tint = if (star <= rating) iCaseGold else Color(0xFFCBD5E1),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = customerName,
+                onValueChange = { customerName = it },
+                label = { Text("Your Name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_review_name_input")
+            )
+            OutlinedTextField(
+                value = comment,
+                onValueChange = { comment = it },
+                label = { Text("Write your experience *") },
+                minLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_review_comment_input")
+            )
+            OutlinedTextField(
+                value = referenceId,
+                onValueChange = { referenceId = it },
+                label = { Text("Order ID (Optional, e.g. ORD-12345)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("product_review_ref_input")
+            )
+            if (errorMsg != null) {
+                Text(
+                    text = errorMsg!!,
+                    fontSize = spec.sp(12),
+                    color = iCaseRed,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
-    )
+    }
 }
 
 @Composable

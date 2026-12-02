@@ -1,6 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -54,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.GoogleAuthHelper
 import com.example.ui.components.ICaseLogo
+import com.example.ui.components.smoothPressScale
+import com.example.ui.components.tilt3dOnEntrance
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGreen
@@ -100,11 +115,36 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Brand Pill
+            val brandFloat = rememberInfiniteTransition(label = "authBrand3d")
+            val brandRotY by brandFloat.animateFloat(
+                initialValue = -7f,
+                targetValue = 7f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "authBrandRotY"
+            )
+            val brandRotX by brandFloat.animateFloat(
+                initialValue = 4f,
+                targetValue = -3f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "authBrandRotX"
+            )
+
+            // 3D Floating Brand Pill
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = Color.White,
-                shadowElevation = 6.dp
+                shadowElevation = 8.dp,
+                modifier = Modifier.graphicsLayer {
+                    rotationY = brandRotY
+                    rotationX = brandRotX
+                    cameraDistance = 14f * density
+                }
             ) {
                 Box(
                     modifier = Modifier.padding(
@@ -140,7 +180,9 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(if (spec.isCompactSmall) 16.dp else 24.dp))
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tilt3dOnEntrance(initialTiltX = 10f, initialScale = 0.95f),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
@@ -191,7 +233,11 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(22.dp))
 
-                    if (errorMessage != null) {
+                    AnimatedVisibility(
+                        visible = errorMessage != null,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -200,7 +246,7 @@ fun AuthScreen(
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = errorMessage!!,
+                                text = errorMessage ?: "",
                                 fontSize = 12.sp,
                                 color = Color(0xFF991B1B),
                                 fontWeight = FontWeight.Medium,
@@ -232,6 +278,7 @@ fun AuthScreen(
                             )
                         }
                     } else {
+                        val signInInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = {
                                 if (isSigningIn) return@Button
@@ -255,6 +302,7 @@ fun AuthScreen(
                                 )
                             },
                             enabled = !isSigningIn,
+                            interactionSource = signInInteraction,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = iCaseRed,
                                 contentColor = Color.White
@@ -263,6 +311,7 @@ fun AuthScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
+                                .smoothPressScale(signInInteraction, enabled = !isSigningIn, pressedScale = 0.95f)
                                 .testTag("auth_google_signin_button")
                         ) {
                             if (isSigningIn) {

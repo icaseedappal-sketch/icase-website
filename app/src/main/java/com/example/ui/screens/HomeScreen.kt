@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,10 +102,13 @@ import com.example.ui.components.CustomerSupportCard
 import com.example.ui.components.MediaVideoPlayerDialog
 import com.example.ui.components.PouchThumbImage
 import com.example.ui.components.ProductCard
+import com.example.ui.components.PulsingStatusDot
 import com.example.ui.components.VerifiedPublicReviewsSection
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.components.smoothPressClickable
 import com.example.ui.components.smoothPressScale
+import com.example.ui.components.staggeredReveal
+import com.example.ui.components.tilt3dOnEntrance
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -240,7 +244,7 @@ fun HomeScreen(
             .testTag("home_screen"),
         contentPadding = PaddingValues(bottom = if (spec.useNavRail) 24.dp else 96.dp)
     ) {
-        // Upgraded Pill Search Bar
+        // Greeting Strip + Upgraded Pill Search Bar
         item {
             ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
                 Column(
@@ -248,6 +252,47 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = spec.horizontalPadding, vertical = 10.dp)
                 ) {
+                    val firstName = customerProfile.name.trim().substringBefore(" ").ifBlank { "" }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (firstName.isNotBlank()) "Hi $firstName!" else "Welcome to iCASE Edappal",
+                            fontSize = spec.sp(13.5f),
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseNavy,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            color = if (isOneHourGloballyEnabled) Color(0xFFDCFCE7) else iCaseLightBlue,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                PulsingStatusDot(
+                                    color = if (isOneHourGloballyEnabled) Color(0xFF16A34A) else iCaseBlue
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isOneHourGloballyEnabled) "1-Hr Delivery Active" else "Store Care Open",
+                                    fontSize = spec.sp(10.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isOneHourGloballyEnabled) Color(0xFF15803D) else iCaseBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
                     val searchBorderColor by animateColorAsState(
                         targetValue = if (searchQuery.isNotBlank()) iCaseRed else BorderLight,
                         animationSpec = tween(200),
@@ -368,41 +413,45 @@ fun HomeScreen(
         // Premium Hero Promotional Banner
         item {
             ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                val heroDeepNavy = Color(0xFF0A1128)
+                val heroNavyMid = Color(0xFF111D3F)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spec.horizontalPadding, vertical = 4.dp),
+                        .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
+                        .staggeredReveal(index = 0, stepDelayMs = 0, slideOffsetDp = 12f),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, iCaseNavyElevated),
+                    border = BorderStroke(1.dp, Color(0xFF1E2D54)),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = if (spec.isCompactSmall) 178.dp else 196.dp)
+                            .heightIn(min = if (spec.isCompactSmall) 182.dp else 200.dp)
                             .background(
                                 Brush.horizontalGradient(
-                                    colors = listOf(iCaseNavy, iCaseNavyElevated, iCaseRed.copy(alpha = 0.85f))
+                                    colors = listOf(heroDeepNavy, heroNavyMid, heroDeepNavy)
                                 )
                             )
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.banner_hero_1794309422038),
-                            contentDescription = "iCASE Banner",
+                            painter = painterResource(id = R.drawable.img_hero_clean_1796213693114),
+                            contentDescription = "Smartphone and mobile accessories illustration",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.CenterEnd,
                             modifier = Modifier.matchParentSize()
                         )
 
+                        // Clean dark navy (#0A1128) left protective vignette so headline contrast stays crisp
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(
-                                            iCaseNavy.copy(alpha = 0.96f),
-                                            iCaseNavyElevated.copy(alpha = 0.88f),
-                                            iCaseNavy.copy(alpha = 0.45f)
-                                        )
+                                        0.0f to heroDeepNavy.copy(alpha = 0.96f),
+                                        0.52f to heroDeepNavy.copy(alpha = 0.84f),
+                                        0.78f to heroDeepNavy.copy(alpha = 0.34f),
+                                        1.0f to heroDeepNavy.copy(alpha = 0.12f)
                                     )
                                 )
                         )
@@ -413,58 +462,64 @@ fun HomeScreen(
                                 .padding(horizontal = spec.cardPadding + 2.dp, vertical = spec.cardPadding + 2.dp),
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Surface(
-                                color = iCaseRed,
-                                shape = RoundedCornerShape(8.dp)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(
+                                    if (spec.isCompactSmall) 0.88f else 0.78f
+                                )
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                Surface(
+                                    color = iCaseRed,
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ElectricBolt,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isOneHourGloballyEnabled) {
-                                            "EDAPPAL • 1-HR DELIVERY & REPAIR"
-                                        } else {
-                                            "EDAPPAL • EXPRESS CARE CENTER"
-                                        },
-                                        fontSize = spec.sp(10),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ElectricBolt,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isOneHourGloballyEnabled) {
+                                                "EDAPPAL • 1-HR DELIVERY & REPAIR"
+                                            } else {
+                                                "EDAPPAL • EXPRESS CARE CENTER"
+                                            },
+                                            fontSize = spec.sp(10),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Text(
+                                    text = "Mobile Accessories &",
+                                    fontSize = spec.sp(18.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Doorstep Repair Care",
+                                    fontSize = spec.sp(22.5f),
+                                    fontWeight = FontWeight.Black,
+                                    color = iCaseGold
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = "Genuine guards, cases & certified repairs with free doorstep pickup.",
+                                    fontSize = spec.sp(12),
+                                    color = Color(0xFFD6E0EC),
+                                    lineHeight = spec.sp(16),
+                                    maxLines = 2
+                                )
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Text(
-                                text = "Mobile Accessories &",
-                                fontSize = spec.sp(18),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Doorstep Repair Care",
-                                fontSize = spec.sp(22),
-                                fontWeight = FontWeight.Black,
-                                color = iCaseGold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Genuine guards, cases & certified repairs with free doorstep pickup.",
-                                fontSize = spec.sp(12),
-                                color = Color(0xFFD6E0EC),
-                                lineHeight = spec.sp(16),
-                                maxLines = 2
-                            )
 
                             Spacer(modifier = Modifier.height(14.dp))
 
@@ -472,13 +527,16 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val heroShopInteraction = remember { MutableInteractionSource() }
                                 Button(
                                     onClick = { viewModel.navigateTo(Screen.Shop) },
+                                    interactionSource = heroShopInteraction,
                                     colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .heightIn(min = 42.dp)
+                                        .smoothPressScale(heroShopInteraction, pressedScale = 0.95f)
                                         .testTag("explore_shop_button")
                                 ) {
                                     Text(
@@ -491,10 +549,12 @@ fun HomeScreen(
                                     )
                                 }
 
+                                val heroRepairInteraction = remember { MutableInteractionSource() }
                                 OutlinedButton(
                                     onClick = onNavigateToRepair,
+                                    interactionSource = heroRepairInteraction,
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color.White.copy(alpha = 0.12f),
+                                        containerColor = Color.White.copy(alpha = 0.14f),
                                         contentColor = Color.White
                                     ),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
@@ -502,6 +562,7 @@ fun HomeScreen(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .heightIn(min = 42.dp)
+                                        .smoothPressScale(heroRepairInteraction, pressedScale = 0.95f)
                                         .testTag("hero_book_repair_button")
                                 ) {
                                     Icon(
@@ -534,19 +595,20 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
                 ) {
-                    quickActions.chunked(spec.quickActionColumns).forEach { row ->
+                    quickActions.chunked(spec.quickActionColumns).forEachIndexed { rowIdx, row ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            row.forEach { action ->
+                            row.forEachIndexed { colIdx, action ->
                                 Card(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = if (spec.isCompactSmall) 96.dp else 102.dp)
-                                        .smoothPressClickable(pressedScale = 0.96f) { action.onClick() }
+                                        .staggeredReveal(index = rowIdx * spec.quickActionColumns + colIdx, stepDelayMs = 40)
+                                        .smoothPressClickable(pressedScale = 0.95f) { action.onClick() }
                                         .testTag("action_${action.title.lowercase().replace(" & ", "_").replace(" ", "_")}"),
                                     shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -621,7 +683,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .smoothPressScale(ordersInteraction, pressedScale = 0.975f)
+                                .smoothPressScale(ordersInteraction, pressedScale = 0.95f)
                                 .testTag("home_shortcut_my_orders")
                         ) {
                             Row(
@@ -681,7 +743,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .smoothPressScale(supportInteraction, pressedScale = 0.975f)
+                                .smoothPressScale(supportInteraction, pressedScale = 0.95f)
                                 .testTag("home_shortcut_support")
                         ) {
                             Row(
@@ -736,6 +798,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
+                        .tilt3dOnEntrance(initialTiltX = 7f, initialScale = 0.97f)
                         .smoothPressClickable(pressedScale = 0.985f) { onNavigateToRepair() }
                         .testTag("repair_spotlight_card"),
                     shape = RoundedCornerShape(18.dp),
@@ -808,13 +871,16 @@ fun HomeScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(12.dp))
+                        val spotlightBtnInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = onNavigateToRepair,
+                            interactionSource = spotlightBtnInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 44.dp)
+                                .smoothPressScale(spotlightBtnInteraction, pressedScale = 0.95f)
                                 .testTag("repair_spotlight_button")
                         ) {
                             Icon(
@@ -1247,25 +1313,30 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "View All →",
-                            fontSize = spec.sp(13),
-                            fontWeight = FontWeight.Bold,
-                            color = iCaseRed,
-                            maxLines = 1,
-                            softWrap = false,
+                        Surface(
+                            color = iCaseRedLight,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .clickable { viewModel.navigateTo(Screen.Shop) }
-                                .padding(vertical = 4.dp)
+                                .smoothPressClickable(pressedScale = 0.95f) { viewModel.navigateTo(Screen.Shop) }
                                 .testTag("view_all_popular")
-                        )
+                        ) {
+                            Text(
+                                text = "View All →",
+                                fontSize = spec.sp(12),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseRed,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
 
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = spec.horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(popularProducts) { product ->
+                        itemsIndexed(popularProducts) { index, product ->
                             val ratingSummary = remember(publicProductReviews, product.id, product.name) {
                                 ReviewRatingHelper.summarizeProductRating(
                                     publicProductReviews,
@@ -1273,7 +1344,11 @@ fun HomeScreen(
                                     product.name
                                 )
                             }
-                            Box(modifier = Modifier.width(spec.popularCardWidth)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(spec.popularCardWidth)
+                                    .staggeredReveal(index = index.coerceAtMost(5), stepDelayMs = 45)
+                            ) {
                                 ProductCard(
                                     product = product,
                                     ratingSummary = ratingSummary,
@@ -1318,18 +1393,25 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Select Model →",
-                                fontSize = spec.sp(13),
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseRed,
-                                maxLines = 1,
-                                softWrap = false,
+                            Surface(
+                                color = iCaseRedLight,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
-                                    .clickable { viewModel.navigateTo(Screen.ScreenGuards("POUCHES")) }
-                                    .padding(vertical = 4.dp)
+                                    .smoothPressClickable(pressedScale = 0.95f) {
+                                        viewModel.navigateTo(Screen.ScreenGuards("POUCHES"))
+                                    }
                                     .testTag("home_featured_pouches_view_all")
-                            )
+                            ) {
+                                Text(
+                                    text = "Select Model →",
+                                    fontSize = spec.sp(12),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseRed,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
 
                         LazyRow(
@@ -1462,14 +1544,17 @@ fun HomeScreen(
                                                     }
                                                 }
                                             }
+                                            val homePouchInteraction = remember { MutableInteractionSource() }
                                             Button(
                                                 onClick = { viewModel.navigateTo(Screen.ScreenGuards("POUCHES")) },
+                                                interactionSource = homePouchInteraction,
                                                 colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .heightIn(min = 40.dp)
+                                                    .smoothPressScale(homePouchInteraction, pressedScale = 0.95f)
                                             ) {
                                                 Text(
                                                     text = "Choose Model & Buy",
@@ -1506,17 +1591,23 @@ fun HomeScreen(
                             color = iCaseNavy,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "View All →",
-                            fontSize = spec.sp(13),
-                            fontWeight = FontWeight.Bold,
-                            color = iCaseRed,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .clickable { viewModel.navigateTo(Screen.Shop) }
-                                .padding(vertical = 4.dp)
-                        )
+                        Surface(
+                            color = iCaseRedLight,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
+                                viewModel.navigateTo(Screen.Shop)
+                            }
+                        ) {
+                            Text(
+                                text = "View All →",
+                                fontSize = spec.sp(12),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseRed,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
 
                     LazyRow(
@@ -1559,7 +1650,8 @@ fun HomeScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
+                        .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
+                        .tilt3dOnEntrance(initialTiltX = 7f, initialScale = 0.97f),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = iCaseNavy),
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
@@ -1666,17 +1758,41 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Try another keyword or clear search to browse all accessories.",
+                                text = "Try a popular keyword below or clear search to see all accessories.",
                                 fontSize = spec.sp(12.5f),
                                 color = Color(0xFF64748B),
                                 textAlign = TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Case", "Charger", "MagSafe", "Audio").forEach { suggestion ->
+                                    Surface(
+                                        color = SurfaceSubtle,
+                                        shape = RoundedCornerShape(16.dp),
+                                        border = BorderStroke(1.dp, BorderLight),
+                                        modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                            searchQuery = suggestion
+                                        }
+                                    ) {
+                                        Text(
+                                            text = suggestion,
+                                            fontSize = spec.sp(11.5f),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseNavy,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = { searchQuery = "" },
                                 colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.heightIn(min = 44.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Text("Clear Search", fontWeight = FontWeight.Bold)
                             }
@@ -1694,7 +1810,7 @@ fun HomeScreen(
                             .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (spec.isCompactSmall) 8.dp else 12.dp)
                     ) {
-                        for (product in rowProducts) {
+                        rowProducts.forEachIndexed { colIndex, product ->
                             val ratingSummary = remember(publicProductReviews, product.id, product.name) {
                                 ReviewRatingHelper.summarizeProductRating(
                                     publicProductReviews,
@@ -1702,7 +1818,11 @@ fun HomeScreen(
                                     product.name
                                 )
                             }
-                            Box(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .staggeredReveal(index = colIndex, stepDelayMs = 55)
+                            ) {
                                 ProductCard(
                                     product = product,
                                     ratingSummary = ratingSummary,
@@ -1803,7 +1923,8 @@ private fun HomeGuardSampleCard(
     Card(
         modifier = modifier
             .animateContentSize()
-            .smoothPressClickable(pressedScale = 0.975f) { onClick() },
+            .tilt3dOnEntrance(initialTiltX = 8f, initialScale = 0.96f)
+            .smoothPressClickable(pressedScale = 0.95f) { onClick() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),

@@ -10,7 +10,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,9 +32,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -47,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,17 +71,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AppViewModel
+import com.example.ui.components.AnimatedHeaderCartButton
 import com.example.ui.components.BrandFooterBanner
 import com.example.ui.components.CameraLensProtectionCard
 import com.example.ui.components.GuardSampleVideoCard
 import com.example.ui.components.InstallationOptionCard
 import com.example.ui.components.PouchesFinderCard
 import com.example.ui.components.TemperedGlassFinderCard
+import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.staggeredReveal
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
 import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.iCaseBlue
+import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
@@ -94,6 +108,9 @@ fun ScreenGuardsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val activeSectionIndex by remember {
+        derivedStateOf { listState.firstVisibleItemIndex.coerceIn(0, 2) }
+    }
 
     var installationOption by remember { mutableStateOf("Shop Installation") }
     var selectedGlassTriple by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -176,63 +193,119 @@ fun ScreenGuardsScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Screen Guards, Lens & Cases",
-                                fontSize = spec.sp(18),
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseNavy,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Screen Guards, Lens & Cases",
+                                    fontSize = spec.sp(17.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseNavy,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Pick phone model • $installationOption",
+                                    fontSize = spec.sp(11),
+                                    color = Color(0xFF64748B),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        IconButton(
+                        AnimatedHeaderCartButton(
+                            totalCartCount = totalCartCount,
                             onClick = onCartClick,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("guards_cart_button")
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = totalCartCount > 0,
-                                        enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(tween(150)),
-                                        exit = scaleOut(tween(130)) + fadeOut(tween(130))
-                                    ) {
-                                        Badge(
-                                            containerColor = iCaseRed,
-                                            contentColor = Color.White,
-                                            modifier = Modifier.animateContentSize()
-                                        ) {
-                                            Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        }
+                            testTag = "guards_cart_button"
+                        )
+                    }
+                    // Quick-jump protection section pills
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = spec.horizontalPadding, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val sections = listOf(
+                            Triple(0, "Tempered Glass", Icons.Default.Shield),
+                            Triple(1, "Camera Lens", Icons.Default.CameraAlt),
+                            Triple(2, "Pouches & Cases", Icons.Default.PhoneAndroid)
+                        )
+                        sections.forEach { (idx, title, icon) ->
+                            val selected = activeSectionIndex == idx
+                            val pillBg by animateColorAsState(
+                                targetValue = if (selected) iCaseNavy else SurfaceSubtle,
+                                animationSpec = tween(200),
+                                label = "guardsTabBg_$idx"
+                            )
+                            val pillFg by animateColorAsState(
+                                targetValue = if (selected) Color.White else iCaseNavy,
+                                animationSpec = tween(200),
+                                label = "guardsTabFg_$idx"
+                            )
+                            Surface(
+                                color = pillBg,
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(1.dp, if (selected) iCaseNavy else BorderLight),
+                                modifier = Modifier
+                                    .heightIn(min = 38.dp)
+                                    .smoothPressClickable(pressedScale = 0.96f) {
+                                        scope.launch { listState.animateScrollToItem(idx) }
                                     }
-                                }
+                                    .testTag("guards_quick_tab_$idx")
                             ) {
-                                val cartBg by animateColorAsState(
-                                    targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
-                                    animationSpec = tween(220),
-                                    label = "guardsCartBg"
-                                )
-                                val cartTint by animateColorAsState(
-                                    targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
-                                    animationSpec = tween(220),
-                                    label = "guardsCartTint"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(cartBg),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ShoppingCart,
-                                        contentDescription = "Cart",
-                                        tint = cartTint,
-                                        modifier = Modifier.size(21.dp)
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = pillFg,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = title,
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.Bold,
+                                        color = pillFg,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
+                            }
+                        }
+                        Surface(
+                            color = iCaseLightBlue,
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, iCaseBlue.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .smoothPressClickable(pressedScale = 0.96f) {
+                                    scope.launch { listState.animateScrollToItem(3) }
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = iCaseBlue,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Install Mode",
+                                    fontSize = spec.sp(12),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iCaseBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -277,7 +350,9 @@ fun ScreenGuardsScreen(
                             onWhatsAppOrder = { msg ->
                                 viewModel.openWhatsAppEnquiry(msg)
                             },
-                            modifier = Modifier.padding(horizontal = spec.horizontalPadding)
+                            modifier = Modifier
+                                .padding(horizontal = spec.horizontalPadding)
+                                .staggeredReveal(index = 0, stepDelayMs = 45)
                         )
                     }
                 }
@@ -309,7 +384,9 @@ fun ScreenGuardsScreen(
                             onWhatsAppOrder = { msg ->
                                 viewModel.openWhatsAppEnquiry(msg)
                             },
-                            modifier = Modifier.padding(horizontal = spec.horizontalPadding)
+                            modifier = Modifier
+                                .padding(horizontal = spec.horizontalPadding)
+                                .staggeredReveal(index = 1, stepDelayMs = 45)
                         )
                     }
                 }
@@ -337,7 +414,9 @@ fun ScreenGuardsScreen(
                             onWhatsAppOtherAndroidOrder = { msg ->
                                 viewModel.openWhatsAppEnquiry(msg)
                             },
-                            modifier = Modifier.padding(horizontal = spec.horizontalPadding)
+                            modifier = Modifier
+                                .padding(horizontal = spec.horizontalPadding)
+                                .staggeredReveal(index = 2, stepDelayMs = 45)
                         )
                     }
                 }

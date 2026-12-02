@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import com.example.ui.theme.iCaseRed
 
 @Composable
 fun ProfileDetailsDialog(
+    visible: Boolean = true,
     title: String,
     initialProfile: CustomerProfile,
     initialName: String = initialProfile.name,
@@ -62,7 +64,21 @@ fun ProfileDetailsDialog(
     var address by remember { mutableStateOf(initialAddress) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    LaunchedEffect(visible, initialName, initialPhone, initialWhatsapp, initialAddress) {
+        if (visible) {
+            name = initialName
+            phone = initialPhone
+            whatsapp = initialWhatsapp
+            address = initialAddress
+            errorMessage = null
+        }
+    }
+
+    val saveInteraction = remember { MutableInteractionSource() }
+    val cancelInteraction = remember { MutableInteractionSource() }
+
+    NativeBottomSheetModal(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -81,95 +97,16 @@ fun ProfileDetailsDialog(
                 )
             }
         },
-        text = {
-            Column(
+        actions = {
+            OutlinedButton(
+                onClick = onDismiss,
+                interactionSource = cancelInteraction,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(cancelInteraction, pressedScale = 0.95f)
             ) {
-                Text(
-                    text = "Update your contact and delivery information synced with your Google account.",
-                    fontSize = spec.sp(13),
-                    color = Color(0xFF475569)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        errorMessage = null
-                    },
-                    label = { Text("Full Name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_name_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = {
-                        phone = it
-                        errorMessage = null
-                    },
-                    label = { Text("Mobile Number (e.g. 9846012345)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_phone_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = whatsapp,
-                    onValueChange = { whatsapp = it },
-                    label = { Text("WhatsApp Number (Optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (showAddressField) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    GpsDetectLocationButton(
-                        onAddressDetected = { detected ->
-                            address = detected
-                            errorMessage = null
-                        },
-                        buttonLabel = "Use GPS / Detect Current Location",
-                        testTag = "dialog_gps_detect_button"
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = {
-                            address = it
-                            errorMessage = null
-                        },
-                        label = { Text("Delivery Address") },
-                        placeholder = { Text("House / Flat No., Street, Landmark, City, PIN") },
-                        minLines = 2,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_address_input")
-                    )
-                }
-
-                if (errorMessage != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorMessage!!,
-                        fontSize = spec.sp(12),
-                        color = iCaseRed,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Text("Cancel")
             }
-        },
-        confirmButton = {
             Button(
                 onClick = {
                     val cleanName = name.trim()
@@ -190,21 +127,102 @@ fun ProfileDetailsDialog(
                     val finalWhatsapp = whatsapp.trim().ifBlank { cleanPhone }
                     onSave(cleanName, cleanPhone, finalWhatsapp, address.trim())
                 },
+                interactionSource = saveInteraction,
                 colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .smoothPressScale(saveInteraction, pressedScale = 0.95f)
                     .testTag("save_profile_details_button")
             ) {
                 Text("Save Details", fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text("Cancel")
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = "Update your contact and delivery information synced with your Google account.",
+                fontSize = spec.sp(13),
+                color = Color(0xFF475569)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    errorMessage = null
+                },
+                label = { Text("Full Name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_name_input")
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = phone,
+                onValueChange = {
+                    phone = it
+                    errorMessage = null
+                },
+                label = { Text("Mobile Number (e.g. 9846012345)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_phone_input")
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = whatsapp,
+                onValueChange = { whatsapp = it },
+                label = { Text("WhatsApp Number (Optional)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (showAddressField) {
+                Spacer(modifier = Modifier.height(10.dp))
+                GpsDetectLocationButton(
+                    onAddressDetected = { detected ->
+                        address = detected
+                        errorMessage = null
+                    },
+                    buttonLabel = "Use GPS / Detect Current Location",
+                    testTag = "dialog_gps_detect_button"
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = {
+                        address = it
+                        errorMessage = null
+                    },
+                    label = { Text("Delivery Address") },
+                    placeholder = { Text("House / Flat No., Street, Landmark, City, PIN") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_address_input")
+                )
+            }
+
+            if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorMessage!!,
+                    fontSize = spec.sp(12),
+                    color = iCaseRed,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
-    )
+    }
 }

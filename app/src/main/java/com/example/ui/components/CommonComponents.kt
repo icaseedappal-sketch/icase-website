@@ -5,35 +5,57 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,6 +68,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
@@ -131,27 +157,31 @@ import com.example.ui.theme.iCaseRedLight
 import kotlin.math.roundToInt
 
 /**
- * Tactile spring press scale modifier that preserves Material ripple feedback and accessibility.
+ * Tactile 150ms press scale (0.95f) + subtle 3D perspective tilt modifier that preserves Material ripple feedback and accessibility.
  */
 fun Modifier.smoothPressClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.975f,
+    pressedScale: Float = 0.95f,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "smoothPressScale"
+    )
+    val pressTiltX by animateFloatAsState(
+        targetValue = if (isPressed && enabled) -3.0f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "smoothPress3dTiltX"
     )
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
+            rotationX = pressTiltX
+            cameraDistance = 14f * density
         }
         .clickable(
             interactionSource = interactionSource,
@@ -164,20 +194,510 @@ fun Modifier.smoothPressClickable(
 fun Modifier.smoothPressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
-    pressedScale: Float = 0.975f
+    pressedScale: Float = 0.95f
 ): Modifier = composed {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "smoothSurfacePressScale"
+    )
+    val pressTiltX by animateFloatAsState(
+        targetValue = if (isPressed && enabled) -3.0f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "smoothSurface3dTiltX"
     )
     this.graphicsLayer {
         scaleX = scale
         scaleY = scale
+        rotationX = pressTiltX
+        cameraDistance = 14f * density
+    }
+}
+
+/**
+ * Clean, lightweight staggered fade-in + subtle upward slide (300ms) for cards and tiles on load.
+ */
+fun Modifier.staggeredReveal(
+    index: Int = 0,
+    stepDelayMs: Int = 45,
+    maxDelayMs: Int = 270,
+    slideOffsetDp: Float = 16f,
+    durationMs: Int = 300
+): Modifier = composed {
+    val alpha = remember { Animatable(0f) }
+    val slideDp = remember { Animatable(slideOffsetDp) }
+
+    LaunchedEffect(Unit) {
+        val staggerDelay = (index.coerceAtLeast(0) * stepDelayMs).coerceAtMost(maxDelayMs)
+        if (staggerDelay > 0) delay(staggerDelay.toLong())
+        launch {
+            alpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            slideDp.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    this.graphicsLayer {
+        this.alpha = alpha.value
+        translationY = slideDp.value * density
+    }
+}
+
+/**
+ * 3D perspective entrance transition: gently flips forward and settles into place with spring physics.
+ */
+fun Modifier.tilt3dOnEntrance(
+    initialTiltX: Float = 8f,
+    initialScale: Float = 0.96f
+): Modifier = composed {
+    val tiltX = remember { Animatable(initialTiltX) }
+    val scale = remember { Animatable(initialScale) }
+    val alpha = remember { Animatable(0.72f) }
+
+    LaunchedEffect(Unit) {
+        tiltX.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    LaunchedEffect(Unit) {
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    LaunchedEffect(Unit) {
+        alpha.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        )
+    }
+
+    this.graphicsLayer {
+        rotationX = tiltX.value
+        scaleX = scale.value
+        scaleY = scale.value
+        this.alpha = alpha.value
+        cameraDistance = 16f * density
+    }
+}
+
+/**
+ * Soft pulsing live indicator dot for store availability badges.
+ */
+@Composable
+fun PulsingStatusDot(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "liveStatusDot")
+    val pulseScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 2.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulseScale"
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulseAlpha"
+    )
+
+    Box(
+        modifier = modifier.size(14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = pulseAlpha
+                }
+                .clip(CircleShape)
+                .background(color)
+        )
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
+}
+
+/**
+ * Native bottom-sheet modal on mobile (slides up smoothly with soft backdrop fade) and centered sheet on expanded desktop.
+ */
+@Composable
+fun NativeBottomSheetModal(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var keepInComposition by remember { mutableStateOf(visible) }
+    var animateIn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            keepInComposition = true
+            animateIn = true
+        } else {
+            animateIn = false
+            delay(220)
+            keepInComposition = false
+        }
+    }
+
+    if (!keepInComposition) return
+
+    val spec = LocalResponsiveSpec.current
+    val sheetMaxHeight = (spec.availableHeight * if (spec.isExpanded) 0.85f else 0.88f).coerceAtLeast(260.dp)
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+        ) {
+            // Soft backdrop fade
+            AnimatedVisibility(
+                visible = animateIn,
+                enter = fadeIn(tween(240, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.48f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismissRequest
+                        )
+                )
+            }
+
+            // Slide-up sheet on mobile / soft scale card on desktop
+            AnimatedVisibility(
+                visible = animateIn,
+                enter = if (spec.isExpanded) {
+                    fadeIn(tween(240)) + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing)
+                    )
+                } else {
+                    slideInVertically(
+                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        initialOffsetY = { it }
+                    ) + fadeIn(tween(220))
+                },
+                exit = if (spec.isExpanded) {
+                    fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+                } else {
+                    slideOutVertically(
+                        animationSpec = tween(210, easing = FastOutSlowInEasing),
+                        targetOffsetY = { it }
+                    ) + fadeOut(tween(160))
+                },
+                modifier = Modifier.align(if (spec.isExpanded) Alignment.Center else Alignment.BottomCenter)
+            ) {
+                Surface(
+                    shape = if (spec.isExpanded) {
+                        RoundedCornerShape(24.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    },
+                    color = Color.White,
+                    shadowElevation = 16.dp,
+                    modifier = modifier
+                        .widthIn(max = if (spec.isExpanded) 520.dp else 620.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = sheetMaxHeight)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (!spec.isExpanded) Modifier.navigationBarsPadding() else Modifier)
+                            .padding(
+                                start = if (spec.isCompactSmall) 16.dp else 20.dp,
+                                end = if (spec.isCompactSmall) 16.dp else 20.dp,
+                                top = if (spec.isExpanded) 20.dp else 10.dp,
+                                bottom = 16.dp
+                            )
+                    ) {
+                        if (!spec.isExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 12.dp)
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFCBD5E1))
+                            )
+                        }
+                        if (title != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                title()
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                        ) {
+                            content()
+                        }
+                        if (actions != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = actions
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive 3D perspective card tilt with drag-to-inspect + gentle ambient float, springing back on release.
+ */
+fun Modifier.interactive3dTilt(
+    maxTiltX: Float = 9f,
+    maxTiltY: Float = 13f,
+    ambientMotion: Boolean = true
+): Modifier = composed {
+    var widthPx by remember { mutableIntStateOf(1) }
+    var heightPx by remember { mutableIntStateOf(1) }
+    var targetTiltX by remember { mutableStateOf(0f) }
+    var targetTiltY by remember { mutableStateOf(0f) }
+    var isInteracting by remember { mutableStateOf(false) }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "ambient3dShowcase")
+    val ambientY by infiniteTransition.animateFloat(
+        initialValue = if (ambientMotion) -3.5f else 0f,
+        targetValue = if (ambientMotion) 3.5f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ambientTiltY"
+    )
+    val ambientX by infiniteTransition.animateFloat(
+        initialValue = if (ambientMotion) 2f else 0f,
+        targetValue = if (ambientMotion) -2f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ambientTiltX"
+    )
+
+    val rotX by animateFloatAsState(
+        targetValue = if (isInteracting) targetTiltX else ambientX,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "interactiveTiltX"
+    )
+    val rotY by animateFloatAsState(
+        targetValue = if (isInteracting) targetTiltY else ambientY,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "interactiveTiltY"
+    )
+
+    this
+        .onSizeChanged {
+            widthPx = it.width.coerceAtLeast(1)
+            heightPx = it.height.coerceAtLeast(1)
+        }
+        .pointerInput(widthPx, heightPx) {
+            detectDragGestures(
+                onDragStart = { offset ->
+                    isInteracting = true
+                    val nx = ((offset.x / widthPx) - 0.5f) * 2f
+                    val ny = ((offset.y / heightPx) - 0.5f) * 2f
+                    targetTiltY = (nx * maxTiltY).coerceIn(-maxTiltY, maxTiltY)
+                    targetTiltX = (-ny * maxTiltX).coerceIn(-maxTiltX, maxTiltX)
+                },
+                onDrag = { change, _ ->
+                    val offset = change.position
+                    val nx = ((offset.x / widthPx) - 0.5f) * 2f
+                    val ny = ((offset.y / heightPx) - 0.5f) * 2f
+                    targetTiltY = (nx * maxTiltY).coerceIn(-maxTiltY, maxTiltY)
+                    targetTiltX = (-ny * maxTiltX).coerceIn(-maxTiltX, maxTiltX)
+                },
+                onDragEnd = {
+                    isInteracting = false
+                    targetTiltX = 0f
+                    targetTiltY = 0f
+                },
+                onDragCancel = {
+                    isInteracting = false
+                    targetTiltX = 0f
+                    targetTiltY = 0f
+                }
+            )
+        }
+        .graphicsLayer {
+            rotationX = rotX
+            rotationY = rotY
+            cameraDistance = 16f * density
+        }
+}
+
+/**
+ * Animated 3D floating smartphone emblem for hero banners & showcase areas.
+ */
+@Composable
+fun Floating3dPhoneShowcaseBadge(
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "phone3dFloat")
+    val rotY by infiniteTransition.animateFloat(
+        initialValue = -16f,
+        targetValue = 16f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phoneRotY"
+    )
+    val rotX by infiniteTransition.animateFloat(
+        initialValue = 7f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2300, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phoneRotX"
+    )
+    val floatY by infiniteTransition.animateFloat(
+        initialValue = -4f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "phoneFloatY"
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                rotationY = rotY
+                rotationX = rotX
+                translationY = floatY * density
+                cameraDistance = 12f * density
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                )
+            )
+            .border(1.2.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .padding(6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 46.dp, height = 74.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF1E293B), iCaseNavy)
+                    )
+                )
+                .border(1.5.dp, iCaseGold.copy(alpha = 0.85f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(iCaseRed),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.9f))
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "3D",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = iCaseGold
+                )
+                Text(
+                    text = "CARE",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+        }
     }
 }
 
@@ -279,9 +799,108 @@ fun ICaseLogo(
     }
 }
 
+@Composable
+fun AnimatedHeaderCartButton(
+    totalCartCount: Int,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    var previousCount by remember { mutableIntStateOf(totalCartCount) }
+    val badgeBounce = remember { Animatable(1f) }
+
+    LaunchedEffect(totalCartCount) {
+        if (totalCartCount > previousCount) {
+            badgeBounce.snapTo(1f)
+            badgeBounce.animateTo(1.34f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
+            badgeBounce.animateTo(
+                1f,
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+        previousCount = totalCartCount
+    }
+
+    IconButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier
+            .size(48.dp)
+            .smoothPressScale(interaction, pressedScale = 0.93f)
+            .testTag(testTag)
+    ) {
+        BadgedBox(
+            badge = {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = totalCartCount > 0,
+                    enter = scaleIn(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    ) + fadeIn(tween(150)),
+                    exit = scaleOut(tween(130)) + fadeOut(tween(130))
+                ) {
+                    Badge(
+                        containerColor = iCaseRed,
+                        contentColor = Color.White,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = badgeBounce.value
+                                scaleY = badgeBounce.value
+                            }
+                            .animateContentSize()
+                    ) {
+                        Text(
+                            text = if (totalCartCount > 99) "99+" else "$totalCartCount",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        ) {
+            val cartBg by animateColorAsState(
+                targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
+                animationSpec = tween(220),
+                label = "headerCartBg"
+            )
+            val cartTint by animateColorAsState(
+                targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
+                animationSpec = tween(220),
+                label = "headerCartTint"
+            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        val iconPop = 1f + ((badgeBounce.value - 1f) * 0.42f)
+                        scaleX = iconPop
+                        scaleY = iconPop
+                    }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cartBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ShoppingCart,
+                    contentDescription = "Shopping Cart",
+                    tint = cartTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
 /**
  * Top App Bar matching Screen 4:
- * Pure white surface, menu hamburger icon on left, centered iCASE logo, and cart on right.
+ * Pure white surface, menu hamburger icon on left, centered iCASE logo, and bouncing cart badge on right.
  * Respects status bar and display cutout safe drawing insets.
  */
 @Composable
@@ -294,6 +913,7 @@ fun AppTopBar(
     val cartItems by viewModel.cartItems.collectAsState()
     val totalCartCount = cartItems.sumOf { it.quantity }
     val spec = LocalResponsiveSpec.current
+    val menuInteraction = remember { MutableInteractionSource() }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -315,8 +935,10 @@ fun AppTopBar(
             ) {
                 IconButton(
                     onClick = { onMenuClicked?.invoke() },
+                    interactionSource = menuInteraction,
                     modifier = Modifier
                         .size(48.dp)
+                        .smoothPressScale(menuInteraction, pressedScale = 0.93f)
                         .testTag("top_menu_button")
                 ) {
                     Box(
@@ -347,65 +969,11 @@ fun AppTopBar(
                     )
                 }
 
-                IconButton(
+                AnimatedHeaderCartButton(
+                    totalCartCount = totalCartCount,
                     onClick = onCartClicked,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("top_cart_button")
-                ) {
-                    BadgedBox(
-                        badge = {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = totalCartCount > 0,
-                                enter = scaleIn(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
-                                ) + fadeIn(tween(150)),
-                                exit = scaleOut(tween(140)) + fadeOut(tween(140))
-                            ) {
-                                Badge(
-                                    containerColor = iCaseRed,
-                                    contentColor = Color.White,
-                                    modifier = Modifier.animateContentSize()
-                                ) {
-                                    Text(
-                                        text = if (totalCartCount > 99) "99+" else "$totalCartCount",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    ) {
-                        val cartBg by animateColorAsState(
-                            targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
-                            animationSpec = tween(220),
-                            label = "topCartBg"
-                        )
-                        val cartTint by animateColorAsState(
-                            targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
-                            animationSpec = tween(220),
-                            label = "topCartTint"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(cartBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ShoppingCart,
-                                contentDescription = "Shopping Cart",
-                                tint = cartTint,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
-                }
+                    testTag = "top_cart_button"
+                )
             }
             HorizontalDivider(color = BorderLight, thickness = 1.dp)
         }
@@ -437,7 +1005,7 @@ private fun isScreenSelected(navScreen: Screen, currentScreen: Screen): Boolean 
 }
 
 /**
- * 5-tab Bottom Navigation for Compact screens (phones).
+ * 5-tab Bottom Navigation with animated sliding active-tab pill indicator and smooth horizontal scroll fallback on ultra-narrow viewports.
  */
 @Composable
 fun AppBottomNav(
@@ -447,6 +1015,8 @@ fun AppBottomNav(
     modifier: Modifier = Modifier
 ) {
     val spec = LocalResponsiveSpec.current
+    val selectedIndex = appNavDestinations.indexOfFirst { isScreenSelected(it.screen, currentScreen) }.coerceAtLeast(0)
+    val hScrollState = rememberScrollState()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -455,64 +1025,139 @@ fun AppBottomNav(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = BorderLight, thickness = 1.dp)
-            NavigationBar(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = Color.White,
-                tonalElevation = 0.dp,
-                windowInsets = WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                        )
+                    )
             ) {
-                appNavDestinations.forEach { item ->
-                    val isSelected = isScreenSelected(item.screen, currentScreen)
-                    val labelColor by animateColorAsState(
-                        targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
-                        animationSpec = tween(durationMillis = 200),
-                        label = "navLabelColor"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.12f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "navIconScale"
-                    )
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = { onNavigate(item.screen) },
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
+                val availableWidth = maxWidth
+                val useHorizontalScroll = availableWidth < 310.dp
+                val tabWidth = if (useHorizontalScroll) 66.dp else (availableWidth / appNavDestinations.size)
+                val indicatorOffset by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "bottomNavIndicatorOffset"
+                )
+
+                LaunchedEffect(selectedIndex, useHorizontalScroll) {
+                    if (useHorizontalScroll) {
+                        val approxTargetPx = (selectedIndex * 140).coerceAtLeast(0)
+                        hScrollState.animateScrollTo(approxTargetPx)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (useHorizontalScroll) Modifier.horizontalScroll(hScrollState) else Modifier)
+                ) {
+                    // Sliding crimson/rose active indicator pill behind the active tab icon
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
+                            .padding(top = 6.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
                                 modifier = Modifier
-                                    .size(if (spec.isCompactSmall) 21.dp else 23.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                    .width(24.dp)
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(iCaseRed)
                             )
-                        },
-                        label = {
-                            Text(
-                                text = item.label,
-                                fontSize = spec.sp(11),
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = labelColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width((tabWidth * 0.72f).coerceIn(44.dp, 64.dp))
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(iCaseRedLight)
                             )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = iCaseRed,
-                            selectedTextColor = iCaseRed,
-                            unselectedIconColor = Color(0xFF64748B),
-                            unselectedTextColor = Color(0xFF64748B),
-                            indicatorColor = iCaseRedLight
-                        ),
-                        modifier = Modifier.testTag("nav_${item.label.lowercase()}")
-                    )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .width(if (useHorizontalScroll) tabWidth * appNavDestinations.size else availableWidth)
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        appNavDestinations.forEach { item ->
+                            val isSelected = isScreenSelected(item.screen, currentScreen)
+                            val labelColor by animateColorAsState(
+                                targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
+                                animationSpec = tween(durationMillis = 200),
+                                label = "navLabelColor"
+                            )
+                            val iconColor by animateColorAsState(
+                                targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
+                                animationSpec = tween(durationMillis = 200),
+                                label = "navIconColor"
+                            )
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.12f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "navIconScale"
+                            )
+                            val interaction = remember { MutableInteractionSource() }
+
+                            Column(
+                                modifier = Modifier
+                                    .width(tabWidth)
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .smoothPressScale(interaction, pressedScale = 0.94f)
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = LocalIndication.current,
+                                        onClick = { onNavigate(item.screen) }
+                                    )
+                                    .padding(top = 6.dp, bottom = 4.dp)
+                                    .testTag("nav_${item.label.lowercase()}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier.height(26.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label,
+                                        tint = iconColor,
+                                        modifier = Modifier
+                                            .size(if (spec.isCompactSmall) 21.dp else 23.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = item.label,
+                                    fontSize = spec.sp(11),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = labelColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -590,6 +1235,7 @@ fun AppNavigationRail(
 
 @Composable
 fun ConcealedAdminPasswordDialog(
+    visible: Boolean = true,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
@@ -612,7 +1258,10 @@ fun ConcealedAdminPasswordDialog(
         if (mins > 0) "${mins}m ${secs.toString().padStart(2, '0')}s" else "${secs}s"
     }
 
-    AlertDialog(
+    val confirmInteraction = remember { MutableInteractionSource() }
+
+    NativeBottomSheetModal(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -650,209 +1299,24 @@ fun ConcealedAdminPasswordDialog(
                 }
             }
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+        actions = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                when (forgotStep) {
-                    "VERIFY_RECOVERY" -> {
-                        Text(
-                            text = "Enter your Master Recovery Code to verify ownership and set a new Admin Password / PIN.",
-                            fontSize = 13.sp,
-                            color = Color.DarkGray
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OutlinedTextField(
-                            value = recoveryCodeInput,
-                            onValueChange = {
-                                viewModel.recoveryCodeInput.value = it
-                                viewModel.adminAuthError.value = null
-                            },
-                            label = { Text("Master Recovery Code") },
-                            placeholder = { Text("Enter Master Recovery Code") },
-                            singleLine = true,
-                            enabled = lockoutSeconds == 0,
-                            visualTransformation = if (isRecoveryVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { isRecoveryVisible = !isRecoveryVisible }) {
-                                    Icon(
-                                        imageVector = if (isRecoveryVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle recovery code visibility"
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_recovery_code_input")
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        TextButton(
-                            onClick = { viewModel.backToAdminLogin() },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("admin_back_to_login_button")
-                        ) {
-                            Text("← Back to Admin Login", fontWeight = FontWeight.SemiBold, color = iCaseBlue)
-                        }
-                    }
-
-                    "RESET_PIN" -> {
-                        Text(
-                            text = "Recovery verified! Choose a new Admin Password / PIN (minimum 4 characters).",
-                            fontSize = 13.sp,
-                            color = Color(0xFF15803D),
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = newResetPinInput,
-                            onValueChange = {
-                                viewModel.newResetPinInput.value = it
-                                viewModel.adminAuthError.value = null
-                            },
-                            label = { Text("New Admin Password / PIN") },
-                            placeholder = { Text("Minimum 4 characters") },
-                            singleLine = true,
-                            visualTransformation = if (isResetPinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(onClick = { isResetPinVisible = !isResetPinVisible }) {
-                                    Icon(
-                                        imageVector = if (isResetPinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle new password visibility"
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_reset_new_pin_input")
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = confirmResetPinInput,
-                            onValueChange = {
-                                viewModel.confirmResetPinInput.value = it
-                                viewModel.adminAuthError.value = null
-                            },
-                            label = { Text("Confirm New Password / PIN") },
-                            placeholder = { Text("Re-enter new password") },
-                            singleLine = true,
-                            visualTransformation = if (isResetPinVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_reset_confirm_pin_input")
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        TextButton(
-                            onClick = { viewModel.backToAdminLogin() },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("Cancel & Back to Login", fontWeight = FontWeight.SemiBold, color = Color.Gray)
-                        }
-                    }
-
-                    else -> {
-                        Text(
-                            text = "Please enter administrator credentials to access dashboard and management settings.",
-                            fontSize = 13.sp,
-                            color = Color.DarkGray
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { viewModel.adminPasswordInput.value = it },
-                            label = { Text("Admin Password / PIN") },
-                            placeholder = { Text("Enter admin password") },
-                            singleLine = true,
-                            enabled = lockoutSeconds == 0,
-                            visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
-                                    Icon(
-                                        imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle password visibility"
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("admin_password_input")
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        TextButton(
-                            onClick = { viewModel.openForgotPasswordFlow() },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("admin_forgot_password_button")
-                        ) {
-                            Text(
-                                text = "Forgot Password / PIN?",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseBlue
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = authSuccess != null) {
-                    Text(
-                        text = authSuccess ?: "",
-                        color = Color(0xFF15803D),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-
-                AnimatedVisibility(visible = authError != null) {
-                    Text(
-                        text = authError ?: "",
-                        color = iCaseRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-
-                if (lockoutSeconds > 0) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFFEF2F2))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = "🔒 Too many failed attempts. Locked for $formattedLockCountdown",
-                            color = iCaseRed,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            modifier = Modifier.testTag("admin_lockout_timer_text")
-                        )
-                    }
-                }
+                Text("Cancel", color = Color.Gray)
             }
-        },
-        confirmButton = {
             when (forgotStep) {
                 "VERIFY_RECOVERY" -> {
+                    val enabled = lockoutSeconds == 0 && recoveryCodeInput.isNotBlank()
                     Button(
                         onClick = { viewModel.submitRecoveryCode() },
-                        enabled = lockoutSeconds == 0 && recoveryCodeInput.isNotBlank(),
+                        enabled = enabled,
+                        interactionSource = confirmInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(confirmInteraction, enabled = enabled, pressedScale = 0.95f)
                             .testTag("admin_verify_recovery_button")
                     ) {
                         Text("Verify Code")
@@ -860,12 +1324,15 @@ fun ConcealedAdminPasswordDialog(
                 }
 
                 "RESET_PIN" -> {
+                    val enabled = newResetPinInput.trim().length >= 4 && confirmResetPinInput.isNotBlank()
                     Button(
                         onClick = { viewModel.submitNewPinReset() },
-                        enabled = newResetPinInput.trim().length >= 4 && confirmResetPinInput.isNotBlank(),
+                        enabled = enabled,
+                        interactionSource = confirmInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(confirmInteraction, enabled = enabled, pressedScale = 0.95f)
                             .testTag("admin_save_reset_pin_button")
                     ) {
                         Text("Save New PIN")
@@ -873,28 +1340,216 @@ fun ConcealedAdminPasswordDialog(
                 }
 
                 else -> {
+                    val enabled = lockoutSeconds == 0 && passwordInput.isNotBlank()
                     Button(
                         onClick = { viewModel.submitAdminPassword {} },
-                        enabled = lockoutSeconds == 0 && passwordInput.isNotBlank(),
+                        enabled = enabled,
+                        interactionSource = confirmInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(confirmInteraction, enabled = enabled, pressedScale = 0.95f)
                             .testTag("admin_login_button")
                     ) {
                         Text("Authenticate")
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text("Cancel", color = Color.Gray)
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            when (forgotStep) {
+                "VERIFY_RECOVERY" -> {
+                    Text(
+                        text = "Enter your Master Recovery Code to verify ownership and set a new Admin Password / PIN.",
+                        fontSize = 13.sp,
+                        color = Color.DarkGray
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = recoveryCodeInput,
+                        onValueChange = {
+                            viewModel.recoveryCodeInput.value = it
+                            viewModel.adminAuthError.value = null
+                        },
+                        label = { Text("Master Recovery Code") },
+                        placeholder = { Text("Enter Master Recovery Code") },
+                        singleLine = true,
+                        enabled = lockoutSeconds == 0,
+                        visualTransformation = if (isRecoveryVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { isRecoveryVisible = !isRecoveryVisible }) {
+                                Icon(
+                                    imageVector = if (isRecoveryVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle recovery code visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_recovery_code_input")
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { viewModel.backToAdminLogin() },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_back_to_login_button")
+                    ) {
+                        Text("← Back to Admin Login", fontWeight = FontWeight.SemiBold, color = iCaseBlue)
+                    }
+                }
+
+                "RESET_PIN" -> {
+                    Text(
+                        text = "Recovery verified! Choose a new Admin Password / PIN (minimum 4 characters).",
+                        fontSize = 13.sp,
+                        color = Color(0xFF15803D),
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = newResetPinInput,
+                        onValueChange = {
+                            viewModel.newResetPinInput.value = it
+                            viewModel.adminAuthError.value = null
+                        },
+                        label = { Text("New Admin Password / PIN") },
+                        placeholder = { Text("Minimum 4 characters") },
+                        singleLine = true,
+                        visualTransformation = if (isResetPinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { isResetPinVisible = !isResetPinVisible }) {
+                                Icon(
+                                    imageVector = if (isResetPinVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle new password visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_reset_new_pin_input")
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = confirmResetPinInput,
+                        onValueChange = {
+                            viewModel.confirmResetPinInput.value = it
+                            viewModel.adminAuthError.value = null
+                        },
+                        label = { Text("Confirm New Password / PIN") },
+                        placeholder = { Text("Re-enter new password") },
+                        singleLine = true,
+                        visualTransformation = if (isResetPinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_reset_confirm_pin_input")
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { viewModel.backToAdminLogin() },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel & Back to Login", fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                    }
+                }
+
+                else -> {
+                    Text(
+                        text = "Please enter administrator credentials to access dashboard and management settings.",
+                        fontSize = 13.sp,
+                        color = Color.DarkGray
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { viewModel.adminPasswordInput.value = it },
+                        label = { Text("Admin Password / PIN") },
+                        placeholder = { Text("Enter admin password") },
+                        singleLine = true,
+                        enabled = lockoutSeconds == 0,
+                        visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle password visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_password_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    TextButton(
+                        onClick = { viewModel.openForgotPasswordFlow() },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_forgot_password_button")
+                    ) {
+                        Text(
+                            text = "Forgot Password / PIN?",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseBlue
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = authSuccess != null) {
+                Text(
+                    text = authSuccess ?: "",
+                    color = Color(0xFF15803D),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = authError != null) {
+                Text(
+                    text = authError ?: "",
+                    color = iCaseRed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            if (lockoutSeconds > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFEF2F2))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "🔒 Too many failed attempts. Locked for $formattedLockCountdown",
+                        color = iCaseRed,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.testTag("admin_lockout_timer_text")
+                    )
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -922,7 +1577,7 @@ fun ProductCard(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .smoothPressClickable(pressedScale = 0.975f) { onClick() }
+            .smoothPressClickable(pressedScale = 0.95f) { onClick() }
             .testTag("product_card_${product.id}"),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),
@@ -1157,9 +1812,11 @@ fun ProductCard(
                                     )
                                 }
                             }
+                            val stackAddInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = onAddToCart,
                                 enabled = product.inStock,
+                                interactionSource = stackAddInteraction,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = iCaseNavy,
                                     disabledContainerColor = Color(0xFFCBD5E1)
@@ -1169,6 +1826,7 @@ fun ProductCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 38.dp)
+                                    .smoothPressScale(stackAddInteraction, enabled = product.inStock, pressedScale = 0.95f)
                                     .testTag("add_to_cart_${product.id}")
                             ) {
                                 Icon(
@@ -1216,9 +1874,11 @@ fun ProductCard(
 
                             Spacer(modifier = Modifier.width(6.dp))
 
+                            val rowAddInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = onAddToCart,
                                 enabled = product.inStock,
+                                interactionSource = rowAddInteraction,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = iCaseNavy,
                                     disabledContainerColor = Color(0xFFCBD5E1)
@@ -1227,6 +1887,7 @@ fun ProductCard(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .heightIn(min = 38.dp)
+                                    .smoothPressScale(rowAddInteraction, enabled = product.inStock, pressedScale = 0.95f)
                                     .testTag("add_to_cart_${product.id}")
                             ) {
                                 Icon(

@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -89,12 +91,15 @@ import androidx.compose.ui.unit.sp
 import com.example.data.ProductEntity
 import com.example.data.ReviewRatingHelper
 import com.example.ui.AppViewModel
+import com.example.ui.components.AnimatedHeaderCartButton
 import com.example.ui.components.BrandFooterBanner
 import com.example.ui.components.CustomerSupportCard
 import com.example.ui.components.ProductCard
 import com.example.ui.components.VerifiedPublicReviewsSection
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
+import com.example.ui.components.staggeredReveal
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -141,6 +146,7 @@ fun ShopScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showReviewDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     val categoryList = listOf(
         CategoryItem("Cases", Icons.Default.PhoneAndroid, Color(0xFF1E40AF), Color(0xFFDBEAFE)),
@@ -234,68 +240,25 @@ fun ShopScreen(
                         }
                     }
 
-                    IconButton(
+                    AnimatedHeaderCartButton(
+                        totalCartCount = totalCartCount,
                         onClick = onCartClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("categories_cart_button")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = totalCartCount > 0,
-                                    enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(tween(150)),
-                                    exit = scaleOut(tween(130)) + fadeOut(tween(130))
-                                ) {
-                                    Badge(
-                                        containerColor = iCaseRed,
-                                        contentColor = Color.White,
-                                        modifier = Modifier.animateContentSize()
-                                    ) {
-                                        Text("$totalCartCount", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        ) {
-                            val cartBg by animateColorAsState(
-                                targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
-                                animationSpec = tween(220),
-                                label = "shopCartBg"
-                            )
-                            val cartTint by animateColorAsState(
-                                targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
-                                animationSpec = tween(220),
-                                label = "shopCartTint"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(cartBg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ShoppingCart,
-                                    contentDescription = "Cart",
-                                    tint = cartTint,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-                    }
+                        testTag = "categories_cart_button"
+                    )
                 }
                 HorizontalDivider(color = BorderLight, thickness = 1.dp)
             }
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = if (spec.useNavRail) 24.dp else 96.dp)
         ) {
             // Inline Shop Search Pill
             item {
                 ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = spec.horizontalPadding, vertical = 10.dp)
@@ -377,6 +340,79 @@ fun ShopScreen(
                                 }
                             }
                         }
+
+                        // Active filter feedback + instant jump to product list
+                        val hasActiveFilter = selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank()
+                        AnimatedVisibility(visible = hasActiveFilter) {
+                            Surface(
+                                color = Color(0xFFEFF6FF),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${displayedProducts.size} matching items",
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseNavy,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = iCaseNavy,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
+                                                scope.launch { listState.animateScrollToItem(5) }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "View ↓",
+                                                fontSize = spec.sp(11),
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        Surface(
+                                            color = Color.White,
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.dp, BorderLight),
+                                            modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
+                                                selectedCategory = "All"
+                                                selectedBrand = null
+                                                searchQuery = ""
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "Clear",
+                                                fontSize = spec.sp(11),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseRed,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -408,32 +444,36 @@ fun ShopScreen(
                                 enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f),
                                 exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
                             ) {
-                                Text(
-                                    text = "Reset Filter",
-                                    fontSize = spec.sp(13),
-                                    fontWeight = FontWeight.Bold,
-                                    color = iCaseRed,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .clickable {
-                                            selectedCategory = "All"
-                                            selectedBrand = null
-                                            searchQuery = ""
-                                        }
-                                        .padding(4.dp)
-                                )
+                                Surface(
+                                    color = iCaseRedLight,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
+                                        selectedCategory = "All"
+                                        selectedBrand = null
+                                        searchQuery = ""
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Reset Filter",
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseRed,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
 
-                        categoryList.chunked(spec.categoryColumns).forEach { rowCats ->
+                        categoryList.chunked(spec.categoryColumns).forEachIndexed { rowIdx, rowCats ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(if (spec.isCompactSmall) 8.dp else 12.dp)
                             ) {
-                                rowCats.forEach { cat ->
+                                rowCats.forEachIndexed { colIdx, cat ->
                                     val isSelected = selectedCategory == cat.name
                                     val catCount = remember(allProducts, cat.name) {
                                         allProducts.count { it.category.equals(cat.name, ignoreCase = true) }
@@ -457,7 +497,8 @@ fun ShopScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 98.dp)
-                                            .smoothPressClickable(pressedScale = 0.965f) {
+                                            .staggeredReveal(index = rowIdx * spec.categoryColumns + colIdx, stepDelayMs = 40)
+                                            .smoothPressClickable(pressedScale = 0.95f) {
                                                 selectedCategory = if (selectedCategory == cat.name) "All" else cat.name
                                             }
                                             .testTag("category_card_${cat.name.lowercase().replace(" ", "_")}"),
@@ -622,17 +663,24 @@ fun ShopScreen(
                                 color = iCaseNavy,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = "View All →",
-                                fontSize = spec.sp(13),
-                                fontWeight = FontWeight.Bold,
-                                color = iCaseRed,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .clickable { selectedBrand = null }
-                                    .padding(vertical = 4.dp)
-                            )
+                            Surface(
+                                color = iCaseRedLight,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
+                                    selectedBrand = null
+                                    scope.launch { listState.animateScrollToItem(5) }
+                                }
+                            ) {
+                                Text(
+                                    text = "View All →",
+                                    fontSize = spec.sp(12),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseRed,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
 
                         LazyRow(
@@ -827,11 +875,37 @@ fun ShopScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Try resetting your category, brand, or search filter.",
+                                    text = "Try resetting your filters or pick a popular category below.",
                                     fontSize = spec.sp(12.5f),
                                     color = Color(0xFF64748B),
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("Cases", "Fast Chargers", "Audio", "Cables").forEach { quickCat ->
+                                        Surface(
+                                            color = SurfaceSubtle,
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(1.dp, BorderLight),
+                                            modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                                selectedCategory = quickCat
+                                                selectedBrand = null
+                                                searchQuery = ""
+                                            }
+                                        ) {
+                                            Text(
+                                                text = quickCat,
+                                                fontSize = spec.sp(11.5f),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseNavy,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = {
@@ -841,7 +915,7 @@ fun ShopScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                                     shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.heightIn(min = 44.dp)
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text("Show All Products", fontWeight = FontWeight.Bold)
                                 }
@@ -859,8 +933,12 @@ fun ShopScreen(
                                 .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (spec.isCompactSmall) 8.dp else 12.dp)
                         ) {
-                            row.forEach { prod ->
-                                Box(modifier = Modifier.weight(1f)) {
+                            row.forEachIndexed { colIdx, prod ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .staggeredReveal(index = colIdx, stepDelayMs = 55)
+                                ) {
                                     val ratingSummary = remember(publicProductReviews, prod.id, prod.name) {
                                         ReviewRatingHelper.summarizeProductRating(
                                             publicProductReviews,

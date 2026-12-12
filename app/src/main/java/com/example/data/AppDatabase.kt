@@ -81,6 +81,22 @@ abstract class AppDatabase : RoomDatabase() {
                             if (!alreadySeeded && count > 0) {
                                 dao.insertSetting(AppSettingsEntity(ScreenGuardCatalog.CATALOG_SEEDED_KEY, "true"))
                             }
+                            val v2Seeded = dao.getSettingDirect("catalog_v2_powerbanks_seeded")?.value == "true"
+                            if (!v2Seeded) {
+                                val deletedIds = parseDeletedProductIds(
+                                    dao.getSettingDirect(ScreenGuardCatalog.DELETED_PRODUCTS_KEY)?.value
+                                )
+                                val existingIds = dao.getAllProductsDirect().map { it.id }.toSet()
+                                val extras = InitialData.products.filter {
+                                    it.id in setOf("prod_13", "prod_14", "prod_15") &&
+                                        !deletedIds.contains(it.id) &&
+                                        !existingIds.contains(it.id)
+                                }
+                                if (extras.isNotEmpty()) {
+                                    dao.insertAllProducts(extras)
+                                }
+                                dao.insertSetting(AppSettingsEntity("catalog_v2_powerbanks_seeded", "true"))
+                            }
                             for (setting in InitialData.defaultSettings) {
                                 if (dao.getSettingDirect(setting.key) == null) {
                                     dao.insertSetting(setting)

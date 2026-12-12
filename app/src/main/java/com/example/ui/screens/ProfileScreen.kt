@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.data.GoogleAuthHelper
+import com.example.data.SelectedPhone
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
 import com.example.ui.components.BrandFooterBanner
@@ -98,6 +100,8 @@ import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseNavyElevated
+import com.example.ui.theme.iCaseOrange
+import com.example.ui.theme.iCaseOrangeLight
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
 
@@ -117,6 +121,11 @@ fun ProfileScreen(
     val myOrders by viewModel.myOrders.collectAsState()
     val myRepairs by viewModel.myRepairs.collectAsState()
     val wishlistIds by viewModel.wishlistIds.collectAsState()
+    val selectedPhoneBrand by viewModel.selectedPhoneBrand.collectAsState()
+    val selectedPhoneModel by viewModel.selectedPhoneModel.collectAsState()
+    val selectedPhone = remember(selectedPhoneBrand, selectedPhoneModel) {
+        SelectedPhone(selectedPhoneBrand, selectedPhoneModel)
+    }
 
     val storeName by viewModel.storeName.collectAsState()
     val storePhone by viewModel.storePhone.collectAsState()
@@ -126,6 +135,7 @@ fun ProfileScreen(
     val storeHours by viewModel.storeHours.collectAsState()
 
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showPhonePickerSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showSupportCard by remember { mutableStateOf(false) }
     var authStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -170,6 +180,16 @@ fun ProfileScreen(
             viewModel.updateCustomerProfile(name, phone, whatsapp, address)
             authStatusMessage = null
             showEditProfileDialog = false
+        }
+    )
+
+    PhonePickerBottomSheet(
+        visible = showPhonePickerSheet,
+        currentBrand = selectedPhoneBrand,
+        currentModel = selectedPhoneModel,
+        onDismiss = { showPhonePickerSheet = false },
+        onPhoneSelected = { brand, model ->
+            viewModel.selectUserPhone(brand, model)
         }
     )
 
@@ -496,6 +516,17 @@ fun ProfileScreen(
                                 badge = if (wishlistIds.isNotEmpty()) "${wishlistIds.size}" else null,
                                 modifier = Modifier.testTag("profile_wishlist_row"),
                                 onClick = { viewModel.navigateTo(Screen.Wishlist) }
+                            )
+                            HorizontalDivider(color = BorderLight, modifier = Modifier.padding(horizontal = 16.dp))
+
+                            ProfileMenuItemRow(
+                                icon = Icons.Default.PhoneAndroid,
+                                iconTint = iCaseOrange,
+                                iconBg = iCaseOrangeLight,
+                                title = "My Phone Model",
+                                subtitle = if (selectedPhone.isSelected) selectedPhone.displayName else "Select phone to see \"Fits your phone\" tags",
+                                modifier = Modifier.testTag("profile_phone_model_row"),
+                                onClick = { showPhonePickerSheet = true }
                             )
                         }
                     }

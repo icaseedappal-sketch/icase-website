@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -31,12 +32,19 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,10 +81,16 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
@@ -91,9 +105,12 @@ import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.TwoWheeler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -139,6 +156,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.JsonHelper
 import com.example.data.ProductEntity
 import com.example.data.ProductRatingSummary
 import com.example.ui.AppViewModel
@@ -147,42 +165,101 @@ import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
 import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.iCaseBadgeRed
 import com.example.ui.theme.iCaseBlue
+import com.example.ui.theme.iCaseCharcoal
 import com.example.ui.theme.iCaseGold
+import com.example.ui.theme.iCaseGreen
+import com.example.ui.theme.iCaseGreenLight
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseNavyElevated
+import com.example.ui.theme.iCaseOrange
+import com.example.ui.theme.iCaseOrangeLight
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
+import com.example.ui.theme.iCaseWhatsApp
 import kotlin.math.roundToInt
 
 /**
- * Tactile 150ms press scale (0.95f) + subtle 3D perspective tilt modifier that preserves Material ripple feedback and accessibility.
+ * Pure helper utilities for reduced-motion detection and lightweight staggered animation timing.
+ */
+object MotionSpecHelper {
+    fun isReducedMotionScale(animatorDurationScale: Float): Boolean =
+        animatorDurationScale <= 0.01f
+
+    fun computeStaggerDelayMs(
+        index: Int,
+        stepDelayMs: Int,
+        maxDelayMs: Int,
+        reducedMotion: Boolean
+    ): Int {
+        if (reducedMotion || index <= 0 || stepDelayMs <= 0 || maxDelayMs <= 0) return 0
+        return (index * stepDelayMs).coerceAtMost(maxDelayMs)
+    }
+}
+
+val LocalReducedMotion = compositionLocalOf { false }
+
+@Composable
+fun rememberSystemReducedMotion(): Boolean {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun readReducedMotion(): Boolean = try {
+        val scale = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        MotionSpecHelper.isReducedMotionScale(scale)
+    } catch (_: Exception) {
+        false
+    }
+
+    var reducedMotion by remember(context) { mutableStateOf(readReducedMotion()) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                reducedMotion = readReducedMotion()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    return reducedMotion
+}
+
+/**
+ * Lightweight 2D tactile press-shrink modifier (110ms) that preserves Material ripple feedback,
+ * respects system reduced-motion settings, and avoids heavy 3D perspective passes on low-end phones.
  */
 fun Modifier.smoothPressClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.95f,
+    pressedScale: Float = 0.96f,
     onClick: () -> Unit
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        targetValue = if (!reducedMotion && isPressed && enabled) pressedScale else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing),
         label = "smoothPressScale"
     )
-    val pressTiltX by animateFloatAsState(
-        targetValue = if (isPressed && enabled) -3.0f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "smoothPress3dTiltX"
-    )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            rotationX = pressTiltX
-            cameraDistance = 14f * density
-        }
+        .then(
+            if (reducedMotion) {
+                Modifier
+            } else {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        )
         .clickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
@@ -194,42 +271,46 @@ fun Modifier.smoothPressClickable(
 fun Modifier.smoothPressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
-    pressedScale: Float = 0.95f
+    pressedScale: Float = 0.96f
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return@composed this
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
         label = "smoothSurfacePressScale"
-    )
-    val pressTiltX by animateFloatAsState(
-        targetValue = if (isPressed && enabled) -3.0f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "smoothSurface3dTiltX"
     )
     this.graphicsLayer {
         scaleX = scale
         scaleY = scale
-        rotationX = pressTiltX
-        cameraDistance = 14f * density
     }
 }
 
 /**
- * Clean, lightweight staggered fade-in + subtle upward slide (300ms) for cards and tiles on load.
+ * Clean, lightweight staggered fade-in + upward slide for cards and tiles on load.
+ * Respects reduced-motion and skips animation automatically when disabled by the system.
  */
 fun Modifier.staggeredReveal(
     index: Int = 0,
-    stepDelayMs: Int = 45,
-    maxDelayMs: Int = 270,
-    slideOffsetDp: Float = 16f,
-    durationMs: Int = 300
+    stepDelayMs: Int = 150,
+    maxDelayMs: Int = 750,
+    slideOffsetDp: Float = 18f,
+    durationMs: Int = 500
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return@composed this
+
     val alpha = remember { Animatable(0f) }
     val slideDp = remember { Animatable(slideOffsetDp) }
 
     LaunchedEffect(Unit) {
-        val staggerDelay = (index.coerceAtLeast(0) * stepDelayMs).coerceAtMost(maxDelayMs)
+        val staggerDelay = MotionSpecHelper.computeStaggerDelayMs(
+            index = index,
+            stepDelayMs = stepDelayMs,
+            maxDelayMs = maxDelayMs,
+            reducedMotion = false
+        )
         if (staggerDelay > 0) delay(staggerDelay.toLong())
         launch {
             alpha.animateTo(
@@ -252,39 +333,68 @@ fun Modifier.staggeredReveal(
 }
 
 /**
- * 3D perspective entrance transition: gently flips forward and settles into place with spring physics.
+ * Gentle, battery-friendly wiggle every few seconds (used on repair icons).
+ * Sleeps between cycles so CPU/GPU remains idle on low-end phones, and respects reduced motion.
+ */
+fun Modifier.gentleWiggle(
+    enabled: Boolean = true,
+    intervalMs: Long = 3400L,
+    maxAngleDeg: Float = 8f
+): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
+    if (!enabled || reducedMotion) return@composed this
+
+    val rotation = remember { Animatable(0f) }
+
+    LaunchedEffect(enabled, reducedMotion) {
+        delay(850L)
+        while (true) {
+            rotation.animateTo(-maxAngleDeg, tween(85, easing = FastOutSlowInEasing))
+            rotation.animateTo(maxAngleDeg, tween(110, easing = FastOutSlowInEasing))
+            rotation.animateTo(-maxAngleDeg * 0.5f, tween(90, easing = FastOutSlowInEasing))
+            rotation.animateTo(0f, tween(85, easing = FastOutSlowInEasing))
+            delay(intervalMs)
+        }
+    }
+
+    this.graphicsLayer {
+        rotationZ = rotation.value
+    }
+}
+
+/**
+ * Soft perspective entrance transition that respects reduced-motion.
  */
 fun Modifier.tilt3dOnEntrance(
-    initialTiltX: Float = 8f,
-    initialScale: Float = 0.96f
+    initialTiltX: Float = 6f,
+    initialScale: Float = 0.97f
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return@composed this
+
     val tiltX = remember { Animatable(initialTiltX) }
     val scale = remember { Animatable(initialScale) }
-    val alpha = remember { Animatable(0.72f) }
+    val alpha = remember { Animatable(0.78f) }
 
     LaunchedEffect(Unit) {
-        tiltX.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
+        launch {
+            tiltX.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
             )
-        )
-    }
-    LaunchedEffect(Unit) {
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
+        }
+        launch {
+            scale.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
             )
-        )
-    }
-    LaunchedEffect(Unit) {
-        alpha.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-        )
+        }
+        launch {
+            alpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+        }
     }
 
     this.graphicsLayer {
@@ -304,47 +414,127 @@ fun PulsingStatusDot(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "liveStatusDot")
-    val pulseScale by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 2.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val pulseScale: Float
+    val pulseAlpha: Float
+    if (reducedMotion) {
+        pulseScale = 1f
+        pulseAlpha = 0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "liveStatusDot")
+        val animatedScale by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 2.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulseScale"
+        )
+        val animatedAlpha by transition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulseAlpha"
+        )
+        pulseScale = animatedScale
+        pulseAlpha = animatedAlpha
+    }
 
     Box(
         modifier = modifier.size(14.dp),
         contentAlignment = Alignment.Center
     ) {
+        if (!reducedMotion) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                        alpha = pulseAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(7.dp)
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                    alpha = pulseAlpha
-                }
                 .clip(CircleShape)
                 .background(color)
         )
+    }
+}
+
+/**
+ * WhatsApp Chat icon with a soft expanding circular pulsing ring (respects reduced motion).
+ */
+@Composable
+fun PulsingWhatsAppIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    iconSize: Dp = 18.dp,
+    badgeBg: Color = iCaseWhatsApp,
+    ringColor: Color = iCaseWhatsApp,
+    iconTint: Color = Color.White,
+    icon: ImageVector = Icons.Default.Chat,
+    contentDescription: String? = "WhatsApp Chat"
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val ringScale: Float
+    val ringAlpha: Float
+    if (reducedMotion) {
+        ringScale = 1f
+        ringAlpha = 0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "whatsappRingPulse")
+        val progress by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1750, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "whatsappRingProgress"
+        )
+        ringScale = 1f + (progress * 0.45f)
+        ringAlpha = (1f - progress) * 0.48f
+    }
+
+    Box(
+        modifier = modifier.size(size + 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!reducedMotion) {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = ringScale
+                        scaleY = ringScale
+                        alpha = ringAlpha
+                    }
+                    .border(2.dp, ringColor, CircleShape)
+            )
+        }
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(size)
                 .clip(CircleShape)
-                .background(color)
-        )
+                .background(badgeBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
     }
 }
 
@@ -377,6 +567,7 @@ fun NativeBottomSheetModal(
     if (!keepInComposition) return
 
     val spec = LocalResponsiveSpec.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetMaxHeight = (spec.availableHeight * if (spec.isExpanded) 0.85f else 0.88f).coerceAtLeast(260.dp)
 
     Dialog(
@@ -394,8 +585,8 @@ fun NativeBottomSheetModal(
             // Soft backdrop fade
             AnimatedVisibility(
                 visible = animateIn,
-                enter = fadeIn(tween(240, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(180))
+                enter = fadeIn(tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(if (reducedMotion) 0 else 150))
             ) {
                 Box(
                     modifier = Modifier
@@ -412,24 +603,24 @@ fun NativeBottomSheetModal(
             // Slide-up sheet on mobile / soft scale card on desktop
             AnimatedVisibility(
                 visible = animateIn,
-                enter = if (spec.isExpanded) {
-                    fadeIn(tween(240)) + scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = tween(260, easing = FastOutSlowInEasing)
+                enter = when {
+                    reducedMotion -> fadeIn(tween(0))
+                    spec.isExpanded -> fadeIn(tween(200)) + scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing)
                     )
-                } else {
-                    slideInVertically(
-                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    else -> slideInVertically(
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
                         initialOffsetY = { it }
-                    ) + fadeIn(tween(220))
+                    ) + fadeIn(tween(180))
                 },
-                exit = if (spec.isExpanded) {
-                    fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
-                } else {
-                    slideOutVertically(
-                        animationSpec = tween(210, easing = FastOutSlowInEasing),
+                exit = when {
+                    reducedMotion -> fadeOut(tween(0))
+                    spec.isExpanded -> fadeOut(tween(150)) + scaleOut(targetScale = 0.97f, animationSpec = tween(150))
+                    else -> slideOutVertically(
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
                         targetOffsetY = { it }
-                    ) + fadeOut(tween(160))
+                    ) + fadeOut(tween(140))
                 },
                 modifier = Modifier.align(if (spec.isExpanded) Alignment.Center else Alignment.BottomCenter)
             ) {
@@ -506,53 +697,60 @@ fun NativeBottomSheetModal(
 }
 
 /**
- * Interactive 3D perspective card tilt with drag-to-inspect + gentle ambient float, springing back on release.
+ * Interactive 3D perspective card tilt with drag-to-inspect, springing back on release.
+ * Respects reduced-motion and avoids idle continuous redraws on low-end phones.
  */
 fun Modifier.interactive3dTilt(
-    maxTiltX: Float = 9f,
-    maxTiltY: Float = 13f,
-    ambientMotion: Boolean = true
+    maxTiltX: Float = 8f,
+    maxTiltY: Float = 11f,
+    ambientMotion: Boolean = false
 ): Modifier = composed {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return@composed this
+
     var widthPx by remember { mutableIntStateOf(1) }
     var heightPx by remember { mutableIntStateOf(1) }
     var targetTiltX by remember { mutableStateOf(0f) }
     var targetTiltY by remember { mutableStateOf(0f) }
     var isInteracting by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "ambient3dShowcase")
-    val ambientY by infiniteTransition.animateFloat(
-        initialValue = if (ambientMotion) -3.5f else 0f,
-        targetValue = if (ambientMotion) 3.5f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ambientTiltY"
-    )
-    val ambientX by infiniteTransition.animateFloat(
-        initialValue = if (ambientMotion) 2f else 0f,
-        targetValue = if (ambientMotion) -2f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ambientTiltX"
-    )
+    val ambientY: Float
+    val ambientX: Float
+    if (ambientMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "ambient3dShowcase")
+        val yAnim by infiniteTransition.animateFloat(
+            initialValue = -2.5f,
+            targetValue = 2.5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ambientTiltY"
+        )
+        val xAnim by infiniteTransition.animateFloat(
+            initialValue = 1.5f,
+            targetValue = -1.5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ambientTiltX"
+        )
+        ambientY = yAnim
+        ambientX = xAnim
+    } else {
+        ambientY = 0f
+        ambientX = 0f
+    }
 
     val rotX by animateFloatAsState(
         targetValue = if (isInteracting) targetTiltX else ambientX,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "interactiveTiltX"
     )
     val rotY by animateFloatAsState(
         targetValue = if (isInteracting) targetTiltY else ambientY,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "interactiveTiltY"
     )
 
@@ -597,49 +795,68 @@ fun Modifier.interactive3dTilt(
 }
 
 /**
- * Animated 3D floating smartphone emblem for hero banners & showcase areas.
+ * Animated 3D floating smartphone emblem for hero banners & showcase areas (respects reduced motion).
  */
 @Composable
 fun Floating3dPhoneShowcaseBadge(
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "phone3dFloat")
-    val rotY by infiniteTransition.animateFloat(
-        initialValue = -16f,
-        targetValue = 16f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "phoneRotY"
-    )
-    val rotX by infiniteTransition.animateFloat(
-        initialValue = 7f,
-        targetValue = -5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2300, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "phoneRotX"
-    )
-    val floatY by infiniteTransition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "phoneFloatY"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val rotY: Float
+    val rotX: Float
+    val floatY: Float
+    if (reducedMotion) {
+        rotY = 0f
+        rotX = 0f
+        floatY = 0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "phone3dFloat")
+        val yRot by infiniteTransition.animateFloat(
+            initialValue = -12f,
+            targetValue = 12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "phoneRotY"
+        )
+        val xRot by infiniteTransition.animateFloat(
+            initialValue = 5f,
+            targetValue = -4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2300, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "phoneRotX"
+        )
+        val yOffset by infiniteTransition.animateFloat(
+            initialValue = -3f,
+            targetValue = 3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "phoneFloatY"
+        )
+        rotY = yRot
+        rotX = xRot
+        floatY = yOffset
+    }
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-                rotationY = rotY
-                rotationX = rotX
-                translationY = floatY * density
-                cameraDistance = 12f * density
-            }
+            .then(
+                if (reducedMotion) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        rotationY = rotY
+                        rotationX = rotX
+                        translationY = floatY * density
+                        cameraDistance = 12f * density
+                    }
+                }
+            )
             .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.linearGradient(
@@ -806,21 +1023,24 @@ fun AnimatedHeaderCartButton(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val interaction = remember { MutableInteractionSource() }
     var previousCount by remember { mutableIntStateOf(totalCartCount) }
     val badgeBounce = remember { Animatable(1f) }
 
-    LaunchedEffect(totalCartCount) {
-        if (totalCartCount > previousCount) {
+    LaunchedEffect(totalCartCount, reducedMotion) {
+        if (!reducedMotion && totalCartCount > previousCount) {
             badgeBounce.snapTo(1f)
-            badgeBounce.animateTo(1.34f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
+            badgeBounce.animateTo(1.34f, tween(durationMillis = 100, easing = FastOutSlowInEasing))
             badgeBounce.animateTo(
                 1f,
                 spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
+                    stiffness = Spring.StiffnessMediumLow
                 )
             )
+        } else if (reducedMotion) {
+            badgeBounce.snapTo(1f)
         }
         previousCount = totalCartCount
     }
@@ -837,16 +1057,16 @@ fun AnimatedHeaderCartButton(
             badge = {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = totalCartCount > 0,
-                    enter = scaleIn(
+                    enter = if (reducedMotion) fadeIn(tween(0)) else scaleIn(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
                             stiffness = Spring.StiffnessMedium
                         )
-                    ) + fadeIn(tween(150)),
-                    exit = scaleOut(tween(130)) + fadeOut(tween(130))
+                    ) + fadeIn(tween(140)),
+                    exit = if (reducedMotion) fadeOut(tween(0)) else scaleOut(tween(120)) + fadeOut(tween(120))
                 ) {
                     Badge(
-                        containerColor = iCaseRed,
+                        containerColor = iCaseBadgeRed,
                         contentColor = Color.White,
                         modifier = Modifier
                             .graphicsLayer {
@@ -867,19 +1087,19 @@ fun AnimatedHeaderCartButton(
         ) {
             val cartBg by animateColorAsState(
                 targetValue = if (totalCartCount > 0) iCaseRedLight else SurfaceSubtle,
-                animationSpec = tween(220),
+                animationSpec = tween(if (reducedMotion) 0 else 200),
                 label = "headerCartBg"
             )
             val cartTint by animateColorAsState(
-                targetValue = if (totalCartCount > 0) iCaseRed else iCaseNavy,
-                animationSpec = tween(220),
+                targetValue = if (totalCartCount > 0) iCaseOrange else iCaseNavy,
+                animationSpec = tween(if (reducedMotion) 0 else 200),
                 label = "headerCartTint"
             )
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .graphicsLayer {
-                        val iconPop = 1f + ((badgeBounce.value - 1f) * 0.42f)
+                        val iconPop = if (reducedMotion) 1f else 1f + ((badgeBounce.value - 1f) * 0.38f)
                         scaleX = iconPop
                         scaleY = iconPop
                     }
@@ -988,16 +1208,28 @@ private data class NavDestination(
 )
 
 private val appNavDestinations = listOf(
+    NavDestination(Screen.Shop, "Shop", Icons.Default.GridView, Icons.Outlined.GridView),
+    NavDestination(Screen.Wishlist, "Wishlist", Icons.Default.Favorite, Icons.Outlined.FavoriteBorder),
     NavDestination(Screen.Home, "Home", Icons.Default.Home, Icons.Outlined.Home),
-    NavDestination(Screen.Shop, "Shop", Icons.Default.ShoppingBag, Icons.Outlined.ShoppingBag),
+    NavDestination(Screen.Cart, "Cart", Icons.Default.ShoppingCart, Icons.Outlined.ShoppingCart),
+    NavDestination(Screen.Profile, "Account", Icons.Default.Person, Icons.Outlined.Person)
+)
+
+private val railNavDestinations = listOf(
+    NavDestination(Screen.Home, "Home", Icons.Default.Home, Icons.Outlined.Home),
+    NavDestination(Screen.Shop, "Shop", Icons.Default.GridView, Icons.Outlined.GridView),
+    NavDestination(Screen.Wishlist, "Wishlist", Icons.Default.Favorite, Icons.Outlined.FavoriteBorder),
     NavDestination(Screen.RepairPickup, "Repair", Icons.Default.Build, Icons.Outlined.Build),
-    NavDestination(Screen.TrackOrder, "Pickup", Icons.Default.TwoWheeler, Icons.Outlined.TwoWheeler),
+    NavDestination(Screen.TrackOrder, "Track", Icons.Default.TwoWheeler, Icons.Outlined.TwoWheeler),
+    NavDestination(Screen.Cart, "Cart", Icons.Default.ShoppingCart, Icons.Outlined.ShoppingCart),
     NavDestination(Screen.Profile, "Account", Icons.Default.Person, Icons.Outlined.Person)
 )
 
 private fun isScreenSelected(navScreen: Screen, currentScreen: Screen): Boolean = when (navScreen) {
     is Screen.Home -> currentScreen is Screen.Home
-    is Screen.Shop -> currentScreen is Screen.Shop
+    is Screen.Shop -> currentScreen is Screen.Shop || currentScreen is Screen.ScreenGuards
+    is Screen.Wishlist -> currentScreen is Screen.Wishlist
+    is Screen.Cart -> currentScreen is Screen.Cart
     is Screen.RepairPickup -> currentScreen is Screen.RepairPickup
     is Screen.TrackOrder -> currentScreen is Screen.TrackOrder
     is Screen.Profile -> currentScreen is Screen.Profile
@@ -1005,162 +1237,234 @@ private fun isScreenSelected(navScreen: Screen, currentScreen: Screen): Boolean 
 }
 
 /**
- * 5-tab Bottom Navigation with animated sliding active-tab pill indicator and smooth horizontal scroll fallback on ultra-narrow viewports.
+ * Reference-aligned Bottom Navigation Bar with a large round orange Home button in the center.
  */
 @Composable
 fun AppBottomNav(
     currentScreen: Screen,
-    @Suppress("UNUSED_PARAMETER") cartCount: Int,
+    cartCount: Int,
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val spec = LocalResponsiveSpec.current
-    val selectedIndex = appNavDestinations.indexOfFirst { isScreenSelected(it.screen, currentScreen) }.coerceAtLeast(0)
-    val hScrollState = rememberScrollState()
+    val reducedMotion = LocalReducedMotion.current
+    val isHomeSelected = currentScreen is Screen.Home
+    val homeScale by animateFloatAsState(
+        targetValue = if (reducedMotion) 1f else if (isHomeSelected) 1.04f else 0.96f,
+        animationSpec = if (reducedMotion) {
+            tween(0)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        },
+        label = "centerHomeScale"
+    )
+    val homeInteraction = remember { MutableInteractionSource() }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = Color.White,
-        shadowElevation = 8.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                )
+            )
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = BorderLight, thickness = 1.dp)
-            BoxWithConstraints(
+        // White bottom bar anchored with 14.dp top clearance so the round center Home button never clips
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp)
+                .align(Alignment.BottomCenter),
+            color = Color.White,
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            border = BorderStroke(1.dp, BorderLight),
+            shadowElevation = 10.dp
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                        )
-                    )
+                    .height(62.dp)
+                    .padding(horizontal = if (spec.isCompactSmall) 4.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val availableWidth = maxWidth
-                val useHorizontalScroll = availableWidth < 310.dp
-                val tabWidth = if (useHorizontalScroll) 66.dp else (availableWidth / appNavDestinations.size)
-                val indicatorOffset by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "bottomNavIndicatorOffset"
-                )
+                val leftItems = listOf(appNavDestinations[0], appNavDestinations[1])
+                val rightItems = listOf(appNavDestinations[3], appNavDestinations[4])
 
-                LaunchedEffect(selectedIndex, useHorizontalScroll) {
-                    if (useHorizontalScroll) {
-                        val approxTargetPx = (selectedIndex * 140).coerceAtLeast(0)
-                        hScrollState.animateScrollTo(approxTargetPx)
-                    }
+                leftItems.forEach { item ->
+                    BottomBarSideItem(
+                        item = item,
+                        isSelected = isScreenSelected(item.screen, currentScreen),
+                        badgeCount = 0,
+                        onClick = { onNavigate(item.screen) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (useHorizontalScroll) Modifier.horizontalScroll(hScrollState) else Modifier)
-                ) {
-                    // Sliding crimson/rose active indicator pill behind the active tab icon
-                    Box(
-                        modifier = Modifier
-                            .offset(x = indicatorOffset)
-                            .width(tabWidth)
-                            .padding(top = 6.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .height(2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(iCaseRed)
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width((tabWidth * 0.72f).coerceIn(44.dp, 64.dp))
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(iCaseRedLight)
-                            )
-                        }
-                    }
+                // Center slot spacing for elevated round orange Home button
+                Spacer(modifier = Modifier.weight(1f))
 
-                    Row(
-                        modifier = Modifier
-                            .width(if (useHorizontalScroll) tabWidth * appNavDestinations.size else availableWidth)
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        appNavDestinations.forEach { item ->
-                            val isSelected = isScreenSelected(item.screen, currentScreen)
-                            val labelColor by animateColorAsState(
-                                targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
-                                animationSpec = tween(durationMillis = 200),
-                                label = "navLabelColor"
-                            )
-                            val iconColor by animateColorAsState(
-                                targetValue = if (isSelected) iCaseRed else Color(0xFF64748B),
-                                animationSpec = tween(durationMillis = 200),
-                                label = "navIconColor"
-                            )
-                            val iconScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.12f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "navIconScale"
-                            )
-                            val interaction = remember { MutableInteractionSource() }
-
-                            Column(
-                                modifier = Modifier
-                                    .width(tabWidth)
-                                    .heightIn(min = 52.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .smoothPressScale(interaction, pressedScale = 0.94f)
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = LocalIndication.current,
-                                        onClick = { onNavigate(item.screen) }
-                                    )
-                                    .padding(top = 6.dp, bottom = 4.dp)
-                                    .testTag("nav_${item.label.lowercase()}"),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier.height(26.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = item.label,
-                                        tint = iconColor,
-                                        modifier = Modifier
-                                            .size(if (spec.isCompactSmall) 21.dp else 23.dp)
-                                            .graphicsLayer {
-                                                scaleX = iconScale
-                                                scaleY = iconScale
-                                            }
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = item.label,
-                                    fontSize = spec.sp(11),
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = labelColor,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                rightItems.forEach { item ->
+                    BottomBarSideItem(
+                        item = item,
+                        isSelected = isScreenSelected(item.screen, currentScreen),
+                        badgeCount = if (item.screen is Screen.Cart) cartCount else 0,
+                        onClick = { onNavigate(item.screen) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
+
+        // Large round orange Home button in the center
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(62.dp)
+                .graphicsLayer {
+                    scaleX = homeScale
+                    scaleY = homeScale
+                }
+                .smoothPressScale(homeInteraction, pressedScale = 0.92f),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                onClick = { onNavigate(Screen.Home) },
+                interactionSource = homeInteraction,
+                shape = CircleShape,
+                color = iCaseOrange,
+                shadowElevation = 10.dp,
+                border = BorderStroke(3.dp, Color.White),
+                modifier = Modifier
+                    .size(58.dp)
+                    .testTag("nav_home")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Home,
+                        contentDescription = "Home",
+                        tint = Color.White,
+                        modifier = Modifier.size(27.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBarSideItem(
+    item: NavDestination,
+    isSelected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalResponsiveSpec.current
+    val reducedMotion = LocalReducedMotion.current
+    val iconColor by animateColorAsState(
+        targetValue = if (isSelected) iCaseOrange else Color(0xFF9CA3AF),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+        label = "sideNavIconColor"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isSelected) iCaseOrange else Color(0xFF9CA3AF),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+        label = "sideNavLabelColor"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    var previousBadgeCount by remember { mutableIntStateOf(badgeCount) }
+    val badgeBounce = remember { Animatable(1f) }
+
+    LaunchedEffect(badgeCount, reducedMotion) {
+        if (!reducedMotion && badgeCount > previousBadgeCount) {
+            badgeBounce.snapTo(1f)
+            badgeBounce.animateTo(1.34f, tween(durationMillis = 100, easing = FastOutSlowInEasing))
+            badgeBounce.animateTo(
+                1f,
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else if (reducedMotion) {
+            badgeBounce.snapTo(1f)
+        }
+        previousBadgeCount = badgeCount
+    }
+
+    Column(
+        modifier = modifier
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .smoothPressScale(interaction, pressedScale = 0.93f)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(vertical = 4.dp)
+            .testTag("nav_${item.label.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        BadgedBox(
+            badge = {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = badgeCount > 0,
+                    enter = if (reducedMotion) fadeIn(tween(0)) else scaleIn(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    ) + fadeIn(tween(140)),
+                    exit = if (reducedMotion) fadeOut(tween(0)) else scaleOut(tween(120)) + fadeOut(tween(120))
+                ) {
+                    Badge(
+                        containerColor = iCaseBadgeRed,
+                        contentColor = Color.White,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = badgeBounce.value
+                                scaleY = badgeBounce.value
+                            }
+                            .testTag("nav_cart_badge")
+                    ) {
+                        Text(
+                            text = if (badgeCount > 99) "99+" else "$badgeCount",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        ) {
+            Icon(
+                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                contentDescription = item.label,
+                tint = iconColor,
+                modifier = Modifier
+                    .size(if (spec.isCompactSmall) 22.dp else 24.dp)
+                    .graphicsLayer {
+                        val pop = if (reducedMotion) 1f else 1f + ((badgeBounce.value - 1f) * 0.35f)
+                        scaleX = pop
+                        scaleY = pop
+                    }
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = item.label,
+            fontSize = spec.sp(10),
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1171,9 +1475,11 @@ fun AppBottomNav(
 fun AppNavigationRail(
     currentScreen: Screen,
     onNavigate: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cartCount: Int = 0
 ) {
     val spec = LocalResponsiveSpec.current
+    val reducedMotion = LocalReducedMotion.current
 
     NavigationRail(
         modifier = modifier.fillMaxHeight(),
@@ -1183,30 +1489,76 @@ fun AppNavigationRail(
         )
     ) {
         Spacer(modifier = Modifier.height(12.dp))
-        appNavDestinations.forEach { item ->
+        railNavDestinations.forEach { item ->
             val isSelected = isScreenSelected(item.screen, currentScreen)
             val iconScale by animateFloatAsState(
-                targetValue = if (isSelected) 1.12f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
+                targetValue = if (reducedMotion) 1f else if (isSelected) 1.12f else 1f,
+                animationSpec = if (reducedMotion) {
+                    tween(0)
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                },
                 label = "railIconScale"
             )
+            val itemBadgeCount = if (item.screen is Screen.Cart) cartCount else 0
+            var prevRailCount by remember { mutableIntStateOf(itemBadgeCount) }
+            val railBounce = remember { Animatable(1f) }
+            LaunchedEffect(itemBadgeCount, reducedMotion) {
+                if (!reducedMotion && itemBadgeCount > prevRailCount) {
+                    railBounce.snapTo(1f)
+                    railBounce.animateTo(1.32f, tween(100, easing = FastOutSlowInEasing))
+                    railBounce.animateTo(
+                        1f,
+                        spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                } else if (reducedMotion) {
+                    railBounce.snapTo(1f)
+                }
+                prevRailCount = itemBadgeCount
+            }
+
             NavigationRailItem(
                 selected = isSelected,
                 onClick = { onNavigate(item.screen) },
                 icon = {
-                    Icon(
-                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.label,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
+                    BadgedBox(
+                        badge = {
+                            if (itemBadgeCount > 0) {
+                                Badge(
+                                    containerColor = iCaseBadgeRed,
+                                    contentColor = Color.White,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = railBounce.value
+                                        scaleY = railBounce.value
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (itemBadgeCount > 99) "99+" else "$itemBadgeCount",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
-                    )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = item.label,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .then(if (item.screen is Screen.RepairPickup) Modifier.gentleWiggle() else Modifier)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                    }
                 },
                 label = {
                     Text(
@@ -1219,11 +1571,11 @@ fun AppNavigationRail(
                     )
                 },
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = iCaseRed,
-                    selectedTextColor = iCaseRed,
+                    selectedIconColor = iCaseOrange,
+                    selectedTextColor = iCaseOrange,
                     unselectedIconColor = Color(0xFF64748B),
                     unselectedTextColor = Color(0xFF64748B),
-                    indicatorColor = iCaseRedLight
+                    indicatorColor = iCaseOrangeLight
                 ),
                 modifier = Modifier
                     .padding(vertical = 4.dp)
@@ -1558,33 +1910,40 @@ fun ProductCard(
     onClick: () -> Unit,
     onAddToCart: () -> Unit,
     modifier: Modifier = Modifier,
-    ratingSummary: ProductRatingSummary? = null
+    ratingSummary: ProductRatingSummary? = null,
+    isWishlisted: Boolean = false,
+    onToggleWishlist: (() -> Unit)? = null,
+    fitsPhone: Boolean = false
 ) {
     val spec = LocalResponsiveSpec.current
+    val reducedMotion = LocalReducedMotion.current
+    val colorOptions = remember(product.colorOptionsJson) {
+        JsonHelper.parseColorOptions(product.colorOptionsJson)
+    }
 
-    val discountPct = remember(product.price, product.originalPrice) {
-        if (product.originalPrice > product.price && product.originalPrice > 0) {
-            (((product.originalPrice - product.price) / product.originalPrice) * 100.0).roundToInt()
-        } else 0
+    var addTapCount by remember(product.id) { mutableIntStateOf(0) }
+    var isRecentlyAdded by remember(product.id) { mutableStateOf(false) }
+
+    LaunchedEffect(addTapCount) {
+        if (addTapCount > 0) {
+            isRecentlyAdded = true
+            delay(1600L)
+            isRecentlyAdded = false
+        }
     }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-            .smoothPressClickable(pressedScale = 0.95f) { onClick() }
+            .smoothPressClickable(pressedScale = 0.96f) { onClick() }
             .testTag("product_card_${product.id}"),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(16.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+        shape = RoundedCornerShape(18.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            // Soft gray image area with corner Heart icon & "Fits your phone" pill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1595,91 +1954,83 @@ fun ProductCard(
                     imageUrl = product.imageUrl,
                     contentDescription = product.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(spec.productImageHeight)
+                    modifier = Modifier.fillMaxSize()
                 )
 
-                // Top Badges Row (prevents overlap on narrow cards)
-                if (product.isOneHourEligible || product.isPopular || discountPct >= 5) {
-                    Row(
+                // Top-left "Fits your phone" badge when compatible
+                if (fitsPhone) {
+                    Surface(
+                        color = iCaseGreenLight.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.8.dp, iCaseGreen.copy(alpha = 0.4f)),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(7.dp)
-                            .align(Alignment.TopCenter),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .testTag("fits_phone_badge_${product.id}")
                     ) {
-                        if (product.isOneHourEligible) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = iCaseRed,
-                                shadowElevation = 2.dp
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ElectricBolt,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Text(
-                                        text = "1-Hr",
-                                        fontSize = spec.sp(9.5f),
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(1.dp))
-                        }
-
-                        if (discountPct >= 5) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = iCaseNavy.copy(alpha = 0.92f)
-                            ) {
-                                Text(
-                                    text = "-$discountPct%",
-                                    fontSize = spec.sp(9.5f),
-                                    fontWeight = FontWeight.Bold,
-                                    color = iCaseGold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
-                        } else if (product.isPopular) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = iCaseNavy.copy(alpha = 0.92f)
-                            ) {
-                                Text(
-                                    text = "POPULAR",
-                                    fontSize = spec.sp(9f),
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF047857),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Fits your phone",
+                                fontSize = spec.sp(9.5f),
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF065F46),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
 
-                // Out of Stock badge
+                // Top-right corner Heart wishlist toggle matching reference layout
+                val heartBg by animateColorAsState(
+                    targetValue = if (isWishlisted) iCaseOrange else iCaseOrange.copy(alpha = 0.90f),
+                    animationSpec = tween(if (reducedMotion) 0 else 180),
+                    label = "cardHeartBg"
+                )
+                val heartInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                        .smoothPressScale(heartInteraction, pressedScale = 0.90f)
+                        .clickable(
+                            interactionSource = heartInteraction,
+                            indication = null,
+                            onClick = { onToggleWishlist?.invoke() }
+                        )
+                        .testTag("wishlist_heart_${product.id}"),
+                    contentAlignment = Alignment.TopEnd
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(bottomStart = 12.dp))
+                            .background(heartBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isWishlisted) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (isWishlisted) "Remove from wishlist" else "Save to wishlist",
+                            tint = Color.White,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+
                 if (!product.inStock) {
                     Box(
                         modifier = Modifier
-                            .padding(7.dp)
+                            .padding(8.dp)
                             .align(Alignment.BottomStart)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF475569).copy(alpha = 0.94f))
@@ -1690,223 +2041,178 @@ fun ProductCard(
                             fontSize = spec.sp(9.5f),
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                if (product.videoUrl.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .padding(7.dp)
-                            .align(Alignment.BottomEnd)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(iCaseNavy.copy(alpha = 0.88f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "▶ Video",
-                            fontSize = spec.sp(9.5f),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            Column(modifier = Modifier.padding(if (spec.isCompactSmall) 10.dp else 12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Surface(
-                        color = iCaseLightBlue,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Text(
-                            text = product.category,
-                            fontSize = spec.sp(10.5f),
-                            color = iCaseBlue,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    if (ratingSummary != null && ratingSummary.reviewCount > 0) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFFFEF3C7))
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
-                                .testTag("product_rating_pill_${product.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = Color(0xFFD97706),
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "${"%.1f".format(ratingSummary.averageRating)} (${ratingSummary.reviewCount})",
-                                fontSize = spec.sp(10),
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF92400E),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 11.dp, vertical = 10.dp)
+            ) {
                 Text(
                     text = product.name,
-                    fontSize = spec.sp(14f),
-                    lineHeight = spec.sp(18.5f),
+                    fontSize = spec.sp(13.5f),
+                    lineHeight = spec.sp(18f),
                     fontWeight = FontWeight.Bold,
-                    color = iCaseNavy,
+                    color = iCaseCharcoal,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stackAction = maxWidth < 148.dp
-                    if (stackAction) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "₹${"%.0f".format(product.price)}",
-                                    fontSize = spec.sp(16),
-                                    fontWeight = FontWeight.Black,
-                                    color = iCaseRed,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                if (product.originalPrice > product.price) {
-                                    Text(
-                                        text = "₹${"%.0f".format(product.originalPrice)}",
-                                        fontSize = spec.sp(11.5f),
-                                        color = Color(0xFF94A3B8),
-                                        textDecoration = TextDecoration.LineThrough,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            val stackAddInteraction = remember { MutableInteractionSource() }
-                            Button(
-                                onClick = onAddToCart,
-                                enabled = product.inStock,
-                                interactionSource = stackAddInteraction,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = iCaseNavy,
-                                    disabledContainerColor = Color(0xFFCBD5E1)
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 38.dp)
-                                    .smoothPressScale(stackAddInteraction, enabled = product.inStock, pressedScale = 0.95f)
-                                    .testTag("add_to_cart_${product.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ShoppingCart,
-                                    contentDescription = "Add",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (product.inStock) "Add to Cart" else "Sold Out",
-                                    fontSize = spec.sp(12),
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                // Price + Color Swatches Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = "₹${"%.0f".format(product.price)}",
+                            fontSize = spec.sp(15.5f),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = iCaseCharcoal,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (product.originalPrice > product.price) {
+                            Text(
+                                text = "₹${"%.0f".format(product.originalPrice)}",
+                                fontSize = spec.sp(10.5f),
+                                color = Color(0xFF9CA3AF),
+                                textDecoration = TextDecoration.LineThrough,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                    } else {
+                    }
+
+                    if (colorOptions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = "₹${"%.0f".format(product.price)}",
-                                    fontSize = spec.sp(16.5f),
-                                    fontWeight = FontWeight.Black,
-                                    color = iCaseRed,
-                                    maxLines = 1,
-                                    softWrap = false
+                            colorOptions.take(3).forEach { opt ->
+                                val swatchColor = remember(opt.hex) {
+                                    try {
+                                        Color(android.graphics.Color.parseColor(opt.hex))
+                                    } catch (_: Exception) {
+                                        Color(0xFF1F2937)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(0.8.dp, Color(0xFFD1D5DB), CircleShape)
                                 )
-                                if (product.originalPrice > product.price) {
+                            }
+                            if (colorOptions.size > 3) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(SurfaceSubtle)
+                                        .border(0.6.dp, BorderLight, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Text(
-                                        text = "₹${"%.0f".format(product.originalPrice)}",
-                                        fontSize = spec.sp(11.5f),
-                                        color = Color(0xFF94A3B8),
-                                        textDecoration = TextDecoration.LineThrough,
-                                        maxLines = 1,
-                                        softWrap = false
+                                        text = "+${colorOptions.size - 3}",
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF4B5563),
+                                        maxLines = 1
                                     )
                                 }
-                            }
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            val rowAddInteraction = remember { MutableInteractionSource() }
-                            Button(
-                                onClick = onAddToCart,
-                                enabled = product.inStock,
-                                interactionSource = rowAddInteraction,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = iCaseNavy,
-                                    disabledContainerColor = Color(0xFFCBD5E1)
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 38.dp)
-                                    .smoothPressScale(rowAddInteraction, enabled = product.inStock, pressedScale = 0.95f)
-                                    .testTag("add_to_cart_${product.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ShoppingCart,
-                                    contentDescription = "Add",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (product.inStock) "Add" else "Sold Out",
-                                    fontSize = spec.sp(12),
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
+                }
+
+                if (ratingSummary != null && ratingSummary.reviewCount > 0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.testTag("product_rating_pill_${product.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = iCaseOrange,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = "${"%.1f".format(ratingSummary.averageRating)} (${ratingSummary.reviewCount})",
+                            fontSize = spec.sp(10.5f),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF6B7280)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Compact tactile "Add" -> green "Added" button
+                val addInteraction = remember { MutableInteractionSource() }
+                val addBtnBg by animateColorAsState(
+                    targetValue = when {
+                        !product.inStock -> Color(0xFFCBD5E1)
+                        isRecentlyAdded -> iCaseGreen
+                        else -> iCaseOrange
+                    },
+                    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+                    label = "productAddBtnBg"
+                )
+                Button(
+                    onClick = {
+                        addTapCount++
+                        onAddToCart()
+                    },
+                    enabled = product.inStock,
+                    interactionSource = addInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = addBtnBg,
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFFE2E8F0),
+                        disabledContentColor = Color(0xFF64748B)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .smoothPressScale(addInteraction, enabled = product.inStock, pressedScale = 0.94f)
+                        .testTag("product_add_${product.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isRecentlyAdded) Icons.Default.Check else Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = when {
+                            !product.inStock -> "Sold Out"
+                            isRecentlyAdded -> "Added"
+                            else -> "Add"
+                        },
+                        fontSize = spec.sp(12.5f),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -2063,20 +2369,12 @@ fun CustomerSupportCard(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF25D366)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "WhatsApp",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                PulsingWhatsAppIcon(
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    icon = Icons.Default.Chat,
+                    contentDescription = "WhatsApp Chat"
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

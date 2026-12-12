@@ -81,6 +81,19 @@ class AppRepository(
     private val _currentUserId = MutableStateFlow(resolveUserId(_customerProfile.value, firebaseAuth?.currentUser))
     val currentUserId: StateFlow<String> = _currentUserId.asStateFlow()
 
+    // Selected user phone model & startup onboarding state
+    private val _selectedPhoneBrand = MutableStateFlow(prefs.getString("selected_phone_brand", "") ?: "")
+    val selectedPhoneBrand: StateFlow<String> = _selectedPhoneBrand.asStateFlow()
+
+    private val _selectedPhoneModel = MutableStateFlow(prefs.getString("selected_phone_model", "") ?: "")
+    val selectedPhoneModel: StateFlow<String> = _selectedPhoneModel.asStateFlow()
+
+    private val _hasCompletedPhoneOnboarding = MutableStateFlow(
+        prefs.getBoolean("phone_onboarding_completed", false) ||
+            !(prefs.getString("selected_phone_model", "").isNullOrBlank())
+    )
+    val hasCompletedPhoneOnboarding: StateFlow<Boolean> = _hasCompletedPhoneOnboarding.asStateFlow()
+
     // Admin Auth State
     private val _isAdminLoggedIn = MutableStateFlow(false)
     val isAdminLoggedIn: StateFlow<Boolean> = _isAdminLoggedIn.asStateFlow()
@@ -567,6 +580,23 @@ class AppRepository(
             prefs.edit().putBoolean(ScreenGuardCatalog.CATALOG_SEEDED_KEY, true).apply()
             appDao.insertSetting(AppSettingsEntity(ScreenGuardCatalog.CATALOG_SEEDED_KEY, "true"))
 
+            val v2Seeded = prefs.getBoolean("catalog_v2_powerbanks_seeded", false) ||
+                appDao.getSettingDirect("catalog_v2_powerbanks_seeded")?.value == "true"
+            if (!v2Seeded) {
+                for (pid in listOf("prod_13", "prod_14", "prod_15")) {
+                    val prod = InitialData.products.firstOrNull { it.id == pid } ?: continue
+                    if (!deletedIds.contains(prod.id)) {
+                        val existingDoc = db.collection("products").document(prod.id).get().await()
+                        if (!existingDoc.exists()) {
+                            db.collection("products").document(prod.id).set(productToMap(prod)).await()
+                        }
+                        appDao.insertProduct(prod)
+                    }
+                }
+                prefs.edit().putBoolean("catalog_v2_powerbanks_seeded", true).apply()
+                appDao.insertSetting(AppSettingsEntity("catalog_v2_powerbanks_seeded", "true"))
+            }
+
             val settingCheck = db.collection("settings").document("store_name").get().await()
             if (!settingCheck.exists()) {
                 for (setting in InitialData.defaultSettings) {
@@ -946,20 +976,44 @@ class AppRepository(
         switchActiveUserId("")
     }
 
+    fun selectUserPhone(brand: String, model: String) {
+        val cleanBrand = brand.trim()
+        val cleanModel = model.trim()
+        _selectedPhoneBrand.value = cleanBrand
+        _selectedPhoneModel.value = cleanModel
+        _hasCompletedPhoneOnboarding.value = true
+        prefs.edit()
+            .putString("selected_phone_brand", cleanBrand)
+            .putString("selected_phone_model", cleanModel)
+            .putBoolean("phone_onboarding_completed", true)
+            .apply()
+    }
+
+    fun skipPhoneSelection() {
+        _hasCompletedPhoneOnboarding.value = true
+        prefs.edit()
+            .putBoolean("phone_onboarding_completed", true)
+            .apply()
+    }
+
     // Cart Operations
-    fun addToCart(product: ProductEntity, quantity: Int = 1) {
+    fun addToCart(product: ProductEntity, quantity: Int = 1, selectedColor: String = "") {
         _cartItems.update { currentList ->
             val existingIndex = currentList.indexOfFirst { it.product.id == product.id }
             if (existingIndex >= 0) {
                 currentList.mapIndexed { index, item ->
                     if (index == existingIndex) {
-                        item.copy(product = product, quantity = item.quantity + quantity)
+                        item.copy(
+                            product = product,
+                            quantity = item.quantity + quantity,
+                            selectedColor = selectedColor.ifBlank { item.selectedColor }
+                        )
                     } else {
                         item
                     }
                 }
             } else {
-                currentList + CartItem(product, quantity)
+                currentList + CartItem(product, quantity, selectedColor)
             }
         }
     }

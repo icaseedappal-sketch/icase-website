@@ -14,13 +14,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,13 +43,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.StarOutline
@@ -63,11 +66,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -86,36 +93,51 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import com.example.data.DeviceCompatibilityHelper
 import com.example.data.JsonHelper
 import com.example.data.ProductColorOption
 import com.example.data.ProductEntity
 import com.example.data.ProductRatingSummary
 import com.example.data.ReviewEntity
 import com.example.data.ReviewRatingHelper
+import com.example.data.SelectedPhone
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
+import com.example.ui.components.LocalReducedMotion
+import com.example.ui.components.MediaVideoPlayerDialog
 import com.example.ui.components.NativeBottomSheetModal
+import com.example.ui.components.PouchThumbImage
+import com.example.ui.components.gentleWiggle
 import com.example.ui.components.interactive3dTilt
 import com.example.ui.components.smoothPressClickable
 import com.example.ui.components.smoothPressScale
-import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.ResponsiveCenteredBox
 import com.example.ui.theme.ResponsiveSpec
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
+import com.example.ui.theme.iCaseCharcoal
 import com.example.ui.theme.iCaseGold
 import com.example.ui.theme.iCaseGreen
+import com.example.ui.theme.iCaseGreenLight
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
+import com.example.ui.theme.iCaseOrange
+import com.example.ui.theme.iCaseOrangeDark
+import com.example.ui.theme.iCaseOrangeLight
 import com.example.ui.theme.iCaseRed
-import com.example.ui.theme.iCaseRedLight
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private enum class ProductDetailTab(val title: String) {
+    DESCRIPTION("Description"),
+    SPECIFICATIONS("Specifications"),
+    REVIEWS("Reviews")
+}
 
 @Composable
 fun ProductDetailScreen(
@@ -135,6 +157,15 @@ fun ProductDetailScreen(
         allProducts.firstOrNull { it.id == product.id } ?: product
     }
 
+    val selectedPhoneBrand by viewModel.selectedPhoneBrand.collectAsState()
+    val selectedPhoneModel by viewModel.selectedPhoneModel.collectAsState()
+    val selectedPhone = remember(selectedPhoneBrand, selectedPhoneModel) {
+        SelectedPhone(selectedPhoneBrand, selectedPhoneModel)
+    }
+    val fitsPhone = remember(liveProduct, selectedPhoneBrand, selectedPhoneModel) {
+        DeviceCompatibilityHelper.doesProductFitPhone(liveProduct, selectedPhoneBrand, selectedPhoneModel)
+    }
+
     val storePhone by viewModel.storePhone.collectAsState()
     val storeEmail by viewModel.storeEmail.collectAsState()
     val publicProductReviews by viewModel.publicProductReviews.collectAsState()
@@ -145,8 +176,13 @@ fun ProductDetailScreen(
     val ratingSummary = remember(publicProductReviews, liveProduct.id, liveProduct.name) {
         ReviewRatingHelper.summarizeProductRating(publicProductReviews, liveProduct.id, liveProduct.name)
     }
+
     var showWriteReviewDialog by remember { mutableStateOf(false) }
+    var showPhonePickerSheet by remember { mutableStateOf(false) }
+    var showVideoDialog by remember { mutableStateOf(false) }
     var quantity by remember { mutableIntStateOf(1) }
+    var activeTab by remember { mutableStateOf(ProductDetailTab.DESCRIPTION) }
+
     val wishlistIds by viewModel.wishlistIds.collectAsState()
     val isFavorite = wishlistIds.contains(liveProduct.id)
 
@@ -159,249 +195,267 @@ fun ProductDetailScreen(
     } else {
         0
     }
+    val activeColorName = colorOptions.getOrNull(safeColorIndex)?.name.orEmpty()
 
-    Column(
+    fun shareProduct() {
+        try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Check out ${liveProduct.name} for ₹${"%,.0f".format(liveProduct.price)} at iCASE Edappal!"
+                )
+            }
+            context.startActivity(Intent.createChooser(sendIntent, "Share product"))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun handleAddToCart() {
+        viewModel.addToCart(liveProduct, quantity, activeColorName)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val res = snackbarHostState.showSnackbar(
+                message = "Added $quantity × ${liveProduct.name} to cart",
+                actionLabel = "View Cart",
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                viewModel.navigateTo(Screen.Cart)
+            }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BackgroundLight)
+            .background(SurfaceSubtle)
             .testTag("product_detail_screen")
     ) {
-        // Detail Header with safe drawing top/horizontal insets
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = Color.White,
-            shadowElevation = 2.dp
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        if (spec.isExpanded) {
+            // Wide Tablet / Desktop Split Layout
+            Column(modifier = Modifier.fillMaxSize()) {
+                ProductTopShowcaseBar(
+                    isFavorite = isFavorite,
+                    onBack = onBack,
+                    onShare = { shareProduct() },
+                    onToggleWishlist = {
+                        val added = viewModel.toggleWishlist(liveProduct.id)
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (added) "Saved ${liveProduct.name} to Wishlist" else "Removed from Wishlist"
                             )
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        }
+                    }
+                )
+                ResponsiveCenteredBox(
+                    maxWidth = spec.browseMaxWidth,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
-                        IconButton(
-                            onClick = onBack,
+                        ProductShowcaseHeroArea(
+                            liveProduct = liveProduct,
+                            dotCount = colorOptions.size.coerceAtLeast(3),
+                            activeDot = safeColorIndex,
+                            onDotSelected = { idx ->
+                                if (idx < colorOptions.size) selectedColorIndex = idx
+                            },
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("detail_back_button")
+                                .weight(0.9f)
+                                .fillMaxHeight()
+                        )
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(28.dp),
+                            border = BorderStroke(1.dp, BorderLight),
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .fillMaxHeight()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SurfaceSubtle),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = iCaseNavy,
-                                    modifier = Modifier.size(21.dp)
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(20.dp)
+                                ) {
+                                    ProductDetailSheetBody(
+                                        liveProduct = liveProduct,
+                                        selectedPhone = selectedPhone,
+                                        fitsPhone = fitsPhone,
+                                        onChangePhoneClick = { showPhonePickerSheet = true },
+                                        colorOptions = colorOptions,
+                                        safeColorIndex = safeColorIndex,
+                                        onSelectColor = { selectedColorIndex = it },
+                                        activeTab = activeTab,
+                                        onSelectTab = { activeTab = it },
+                                        ratingSummary = ratingSummary,
+                                        productReviews = productReviews,
+                                        storePhone = storePhone,
+                                        storeEmail = storeEmail,
+                                        onWatchVideo = { showVideoDialog = true },
+                                        onCallSupport = {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$storePhone")))
+                                            } catch (_: Exception) {
+                                            }
+                                        },
+                                        onNavigateToRepair = onNavigateToRepair,
+                                        onWriteReviewClick = { showWriteReviewDialog = true },
+                                        spec = spec
+                                    )
+                                }
+                                StickyDarkAddToCartBar(
+                                    quantity = quantity,
+                                    inStock = liveProduct.inStock,
+                                    onDecrease = { if (quantity > 1) quantity-- },
+                                    onIncrease = { if (quantity < liveProduct.stockCount.coerceAtLeast(1)) quantity++ },
+                                    onAddToCart = { handleAddToCart() },
+                                    spec = spec,
+                                    modifier = Modifier.padding(14.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Product Details",
-                            color = iCaseNavy,
-                            fontSize = spec.sp(18),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val wishBg by animateColorAsState(
-                        targetValue = if (isFavorite) iCaseRedLight else SurfaceSubtle,
-                        animationSpec = tween(220),
-                        label = "detailWishBg"
-                    )
-                    val wishScale by animateFloatAsState(
-                        targetValue = if (isFavorite) 1.14f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "detailWishScale"
-                    )
-                    IconButton(
-                        onClick = {
-                            val added = viewModel.toggleWishlist(liveProduct.id)
-                            scope.launch {
-                                val msg = if (added) "Added ${liveProduct.name} to Wishlist ❤️" else "Removed from Wishlist"
-                                snackbarHostState.showSnackbar(msg)
-                            }
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("detail_wishlist_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(wishBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = "Wishlist",
-                                tint = iCaseRed,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = wishScale
-                                        scaleY = wishScale
-                                    }
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = BorderLight, thickness = 1.dp)
-            }
-        }
-
-        if (spec.isExpanded) {
-            // Two-Pane Canonical Layout on Expanded Tablets/Desktops
-            ResponsiveCenteredBox(
-                maxWidth = spec.browseMaxWidth,
-                modifier = Modifier
-                    .weight(1f)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                        )
-                    )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(spec.horizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    Box(modifier = Modifier.weight(0.95f)) {
-                        ProductHeroImageCard(
-                            liveProduct = liveProduct,
-                            spec = spec,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(420.dp)
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1.05f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 16.dp)
-                    ) {
-                        ProductDetailContentBody(
-                            liveProduct = liveProduct,
-                            colorOptions = colorOptions,
-                            safeColorIndex = safeColorIndex,
-                            onSelectColor = { selectedColorIndex = it },
-                            quantity = quantity,
-                            onDecreaseQty = { if (quantity > 1) quantity-- },
-                            onIncreaseQty = { if (quantity < liveProduct.stockCount) quantity++ },
-                            onAddToCart = {
-                                viewModel.addToCart(liveProduct, quantity)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Added $quantity x ${liveProduct.name} to cart")
-                                }
-                            },
-                            onBuyNow = {
-                                viewModel.addToCart(liveProduct, quantity)
-                                viewModel.navigateTo(Screen.Cart)
-                            },
-                            onNavigateToRepair = onNavigateToRepair,
-                            storePhone = storePhone,
-                            storeEmail = storeEmail,
-                            onCallSupport = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$storePhone"))
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
-                            },
-                            ratingSummary = ratingSummary,
-                            productReviews = productReviews,
-                            onWriteReviewClick = { showWriteReviewDialog = true },
-                            spec = spec
-                        )
                     }
                 }
             }
         } else {
-            // Single-Column Adaptive Layout for Compact & Medium screens
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                        )
-                    )
-            ) {
-                ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
-                    Column(
+            // Mobile Reference Screen 2 Layout: Top light gray showcase + rounded white bottom sheet + sticky dark bottom bar
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // Light gray top showcase with overlaid Back / Share / Heart buttons & large product image
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(spec.horizontalPadding)
+                            .background(SurfaceSubtle)
                     ) {
-                        ProductHeroImageCard(
-                            liveProduct = liveProduct,
-                            spec = spec,
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ProductTopShowcaseBar(
+                                isFavorite = isFavorite,
+                                onBack = onBack,
+                                onShare = { shareProduct() },
+                                onToggleWishlist = {
+                                    val added = viewModel.toggleWishlist(liveProduct.id)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (added) "Saved ${liveProduct.name} to Wishlist" else "Removed from Wishlist"
+                                        )
+                                    }
+                                }
+                            )
+                            ProductShowcaseHeroArea(
+                                liveProduct = liveProduct,
+                                dotCount = colorOptions.size.coerceAtLeast(4),
+                                activeDot = safeColorIndex,
+                                onDotSelected = { idx ->
+                                    if (idx < colorOptions.size) selectedColorIndex = idx
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
+                    // Rounded White Sheet
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(spec.detailHeroHeight)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ProductDetailContentBody(
-                            liveProduct = liveProduct,
-                            colorOptions = colorOptions,
-                            safeColorIndex = safeColorIndex,
-                            onSelectColor = { selectedColorIndex = it },
+                                .padding(horizontal = 20.dp, vertical = 20.dp)
+                        ) {
+                            ProductDetailSheetBody(
+                                liveProduct = liveProduct,
+                                selectedPhone = selectedPhone,
+                                fitsPhone = fitsPhone,
+                                onChangePhoneClick = { showPhonePickerSheet = true },
+                                colorOptions = colorOptions,
+                                safeColorIndex = safeColorIndex,
+                                onSelectColor = { selectedColorIndex = it },
+                                activeTab = activeTab,
+                                onSelectTab = { activeTab = it },
+                                ratingSummary = ratingSummary,
+                                productReviews = productReviews,
+                                storePhone = storePhone,
+                                storeEmail = storeEmail,
+                                onWatchVideo = { showVideoDialog = true },
+                                onCallSupport = {
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$storePhone")))
+                                    } catch (_: Exception) {
+                                    }
+                                },
+                                onNavigateToRepair = onNavigateToRepair,
+                                onWriteReviewClick = { showWriteReviewDialog = true },
+                                spec = spec
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                }
+
+                // Sticky Rounded Dark Bottom Bar (#141414) matching reference Screen 2
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        StickyDarkAddToCartBar(
                             quantity = quantity,
-                            onDecreaseQty = { if (quantity > 1) quantity-- },
-                            onIncreaseQty = { if (quantity < liveProduct.stockCount) quantity++ },
-                            onAddToCart = {
-                                viewModel.addToCart(liveProduct, quantity)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Added $quantity x ${liveProduct.name} to cart")
-                                }
-                            },
-                            onBuyNow = {
-                                viewModel.addToCart(liveProduct, quantity)
-                                viewModel.navigateTo(Screen.Cart)
-                            },
-                            onNavigateToRepair = onNavigateToRepair,
-                            storePhone = storePhone,
-                            storeEmail = storeEmail,
-                            onCallSupport = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$storePhone"))
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {}
-                            },
-                            ratingSummary = ratingSummary,
-                            productReviews = productReviews,
-                            onWriteReviewClick = { showWriteReviewDialog = true },
+                            inStock = liveProduct.inStock,
+                            onDecrease = { if (quantity > 1) quantity-- },
+                            onIncrease = { if (quantity < liveProduct.stockCount.coerceAtLeast(1)) quantity++ },
+                            onAddToCart = { handleAddToCart() },
                             spec = spec
                         )
                     }
                 }
             }
         }
+    }
+
+    PhonePickerBottomSheet(
+        visible = showPhonePickerSheet,
+        currentBrand = selectedPhoneBrand,
+        currentModel = selectedPhoneModel,
+        onDismiss = { showPhonePickerSheet = false },
+        onPhoneSelected = { brand, model -> viewModel.selectUserPhone(brand, model) }
+    )
+
+    if (showVideoDialog && liveProduct.videoUrl.isNotBlank()) {
+        MediaVideoPlayerDialog(
+            title = liveProduct.name,
+            videoUrl = liveProduct.videoUrl,
+            onDismiss = { showVideoDialog = false }
+        )
     }
 
     if (showWriteReviewDialog) {
@@ -433,134 +487,217 @@ fun ProductDetailScreen(
 }
 
 @Composable
-private fun ProductHeroImageCard(
-    liveProduct: ProductEntity,
-    spec: ResponsiveSpec,
-    modifier: Modifier = Modifier
+private fun ProductTopShowcaseBar(
+    isFavorite: Boolean,
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onToggleWishlist: () -> Unit
 ) {
-    Card(
-        modifier = modifier.interactive3dTilt(
-            maxTiltX = 9f,
-            maxTiltY = 13f,
-            ambientMotion = true
-        ),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            com.example.ui.components.PouchThumbImage(
-                imageUrl = liveProduct.imageUrl,
-                contentDescription = liveProduct.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+    val reducedMotion = LocalReducedMotion.current
+    val wishScale by animateFloatAsState(
+        targetValue = if (!reducedMotion && isFavorite) 1.15f else 1f,
+        animationSpec = if (reducedMotion) {
+            tween(0)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
             )
+        },
+        label = "detailHeartScale"
+    )
+    val backInteraction = remember { MutableInteractionSource() }
+    val shareInteraction = remember { MutableInteractionSource() }
+    val wishInteraction = remember { MutableInteractionSource() }
 
-            // "Best Seller" red badge on bottom-left
-            Box(
-                modifier = Modifier
-                    .padding(14.dp)
-                    .align(Alignment.BottomStart)
-                    .clip(CircleShape)
-                    .background(iCaseRed)
-                    .size(if (spec.isCompactSmall) 50.dp else 56.dp),
-                contentAlignment = Alignment.Center
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                )
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            interactionSource = backInteraction,
+            modifier = Modifier
+                .size(48.dp)
+                .smoothPressScale(backInteraction, pressedScale = 0.92f)
+                .testTag("detail_back_button")
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White,
+                shadowElevation = 2.dp,
+                modifier = Modifier.size(40.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Best",
-                        fontSize = spec.sp(10.5f),
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        lineHeight = spec.sp(12)
-                    )
-                    Text(
-                        text = "Seller",
-                        fontSize = spec.sp(10.5f),
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        lineHeight = spec.sp(12)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = iCaseCharcoal,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
+        }
 
-            // Top Badges Row (prevents overlap on narrow devices)
-            Row(
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(
+                onClick = onShare,
+                interactionSource = shareInteraction,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-                    .align(Alignment.TopCenter),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .size(48.dp)
+                    .smoothPressScale(shareInteraction, pressedScale = 0.92f)
+                    .testTag("detail_share_button")
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share product",
+                            tint = iCaseCharcoal,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleWishlist,
+                interactionSource = wishInteraction,
+                modifier = Modifier
+                    .size(48.dp)
+                    .smoothPressScale(wishInteraction, pressedScale = 0.92f)
+                    .testTag("detail_wishlist_button")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Wishlist",
+                            tint = if (isFavorite) iCaseOrange else iCaseCharcoal,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = wishScale
+                                    scaleY = wishScale
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductShowcaseHeroArea(
+    liveProduct: ProductEntity,
+    dotCount: Int,
+    activeDot: Int,
+    onDotSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalResponsiveSpec.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, BorderLight),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(spec.detailHeroHeight.coerceIn(210.dp, 290.dp))
+                .interactive3dTilt(maxTiltX = 7f, maxTiltY = 10f, ambientMotion = false)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                PouchThumbImage(
+                    imageUrl = liveProduct.imageUrl,
+                    contentDescription = liveProduct.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
                 if (liveProduct.isOneHourEligible) {
-                    Box(
+                    Surface(
+                        color = iCaseOrange,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(iCaseRed)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.ElectricBolt,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "1-Hour Delivery",
-                                fontSize = spec.sp(11),
+                                text = "1-Hr Delivery",
+                                fontSize = spec.sp(10.5f),
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
+                                color = Color.White
                             )
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
                 }
-
-                Box(
+                Surface(
+                    color = if (liveProduct.inStock) iCaseGreen else Color(0xFF6B7280),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (liveProduct.inStock) iCaseGreen else Color.Gray)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
                 ) {
                     Text(
-                        text = when {
-                            !liveProduct.inStock -> "Out of Stock"
-                            liveProduct.stockCount > 0 -> "In Stock • ${liveProduct.stockCount} left"
-                            else -> "In Stock"
-                        },
-                        fontSize = spec.sp(11),
+                        text = if (liveProduct.inStock) "In Stock" else "Out of Stock",
+                        fontSize = spec.sp(10.5f),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
+        }
 
-            // Subtle 3D interactive hint pill at bottom-end
-            Surface(
-                color = iCaseNavy.copy(alpha = 0.82f),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = "3D • Drag to Tilt",
-                    fontSize = spec.sp(10.5f),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    maxLines = 1,
-                    softWrap = false
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Showcase indicator dots matching reference Screen 2
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(dotCount.coerceIn(3, 5)) { idx ->
+                val isCurrent = idx == activeDot
+                Box(
+                    modifier = Modifier
+                        .width(if (isCurrent) 18.dp else 7.dp)
+                        .height(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isCurrent) iCaseCharcoal else Color(0xFFD1D5DB))
+                        .clickable { onDotSelected(idx) }
                 )
             }
         }
@@ -569,49 +706,88 @@ private fun ProductHeroImageCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProductDetailContentBody(
+private fun ProductDetailSheetBody(
     liveProduct: ProductEntity,
+    selectedPhone: SelectedPhone,
+    fitsPhone: Boolean,
+    onChangePhoneClick: () -> Unit,
     colorOptions: List<ProductColorOption>,
     safeColorIndex: Int,
     onSelectColor: (Int) -> Unit,
-    quantity: Int,
-    onDecreaseQty: () -> Unit,
-    onIncreaseQty: () -> Unit,
-    onAddToCart: () -> Unit,
-    onBuyNow: () -> Unit,
-    onNavigateToRepair: () -> Unit,
-    storePhone: String,
-    storeEmail: String,
-    onCallSupport: () -> Unit,
+    activeTab: ProductDetailTab,
+    onSelectTab: (ProductDetailTab) -> Unit,
     ratingSummary: ProductRatingSummary,
     productReviews: List<ReviewEntity>,
+    storePhone: String,
+    storeEmail: String,
+    onWatchVideo: () -> Unit,
+    onCallSupport: () -> Unit,
+    onNavigateToRepair: () -> Unit,
     onWriteReviewClick: () -> Unit,
     spec: ResponsiveSpec
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        // Product Title
         Text(
             text = liveProduct.name,
-            fontSize = spec.sp(22),
-            lineHeight = spec.sp(28),
-            fontWeight = FontWeight.Bold,
-            color = iCaseNavy
+            fontSize = spec.sp(21),
+            lineHeight = spec.sp(26),
+            fontWeight = FontWeight.ExtraBold,
+            color = iCaseCharcoal
         )
 
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Price + Seller Row matching Screen 2
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "₹${"%,.0f".format(liveProduct.price)}",
+                    fontSize = spec.sp(22),
+                    fontWeight = FontWeight.Black,
+                    color = iCaseCharcoal
+                )
+                if (liveProduct.originalPrice > liveProduct.price) {
+                    Text(
+                        text = "₹${"%,.0f".format(liveProduct.originalPrice)}",
+                        fontSize = spec.sp(14),
+                        color = Color(0xFF9CA3AF),
+                        textDecoration = TextDecoration.LineThrough
+                    )
+                }
+            }
             Text(
-                text = "Premium Quality • ${liveProduct.category}",
-                fontSize = spec.sp(14),
-                color = Color(0xFF64748B)
+                text = "Seller: iCASE Edappal",
+                fontSize = spec.sp(12.5f),
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF4B5563)
             )
-            if (ratingSummary.reviewCount > 0) {
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Orange Rating Badge + "Fits your phone" Compatibility Pill
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val avg = if (ratingSummary.reviewCount > 0) ratingSummary.averageRating else 4.8
+            val countLabel = if (ratingSummary.reviewCount > 0) "${ratingSummary.reviewCount} Reviews" else "iCASE Verified"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.testTag("product_detail_rating_badge")
+            ) {
                 Surface(
-                    color = Color(0xFFFEF3C7),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.testTag("product_detail_rating_badge")
+                    color = iCaseOrange,
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -620,80 +796,107 @@ private fun ProductDetailContentBody(
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            tint = Color(0xFFD97706),
-                            modifier = Modifier.size(14.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "${"%.1f".format(ratingSummary.averageRating)} (${ratingSummary.reviewCount})",
-                            fontSize = spec.sp(12),
+                            text = "${"%.1f".format(avg)}",
+                            fontSize = spec.sp(11.5f),
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF92400E)
+                            color = Color.White
+                        )
+                    }
+                }
+                Text(
+                    text = "($countLabel)",
+                    fontSize = spec.sp(12),
+                    color = Color(0xFF6B7280)
+                )
+            }
+
+            if (fitsPhone && selectedPhone.isSelected) {
+                Surface(
+                    color = iCaseGreenLight,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, iCaseGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .smoothPressClickable(pressedScale = 0.96f) { onChangePhoneClick() }
+                        .testTag("detail_fits_phone_badge")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF047857),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Fits your phone (${selectedPhone.model})",
+                            fontSize = spec.sp(11.5f),
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF065F46),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    color = SurfaceSubtle,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .smoothPressClickable(pressedScale = 0.96f) { onChangePhoneClick() }
+                        .testTag("detail_select_phone_badge")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = null,
+                            tint = iCaseOrange,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (selectedPhone.isSelected) "Check fit (${selectedPhone.model})" else "Select phone to check fit",
+                            fontSize = spec.sp(11.5f),
+                            fontWeight = FontWeight.SemiBold,
+                            color = iCaseCharcoal
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Pricing Row
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "₹${"%,.0f".format(liveProduct.price)}",
-                fontSize = spec.sp(26),
-                fontWeight = FontWeight.Black,
-                color = iCaseRed
-            )
-            if (liveProduct.originalPrice > liveProduct.price) {
-                Text(
-                    text = "₹${"%,.0f".format(liveProduct.originalPrice)}",
-                    fontSize = spec.sp(16),
-                    color = Color.Gray,
-                    textDecoration = TextDecoration.LineThrough,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                )
-                val discount = ((liveProduct.originalPrice - liveProduct.price) / liveProduct.originalPrice * 100).toInt()
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(iCaseRed)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "$discount% OFF",
-                        fontSize = spec.sp(11),
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-        }
-
-        // Dynamic Color Selection Row (wraps cleanly on all screen widths)
+        // Color Selector
         if (colorOptions.isNotEmpty()) {
             Spacer(modifier = Modifier.height(16.dp))
             val activeColor = colorOptions[safeColorIndex]
             Column(modifier = Modifier.testTag("product_color_selector")) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Color: ",
-                        fontSize = spec.sp(14),
+                        text = "Color",
+                        fontSize = spec.sp(16),
                         fontWeight = FontWeight.Bold,
-                        color = iCaseNavy
+                        color = iCaseCharcoal
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = activeColor.name,
-                        fontSize = spec.sp(14),
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF475569)
+                        text = "• ${activeColor.name}",
+                        fontSize = spec.sp(13),
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF6B7280)
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -704,7 +907,7 @@ private fun ProductDetailContentBody(
                             try {
                                 Color(android.graphics.Color.parseColor(option.hex))
                             } catch (_: Exception) {
-                                Color(0xFF1E293B)
+                                Color(0xFF1F2937)
                             }
                         }
                         val swatchScale by animateFloatAsState(
@@ -716,7 +919,7 @@ private fun ProductDetailContentBody(
                             label = "swatchScale"
                         )
                         val borderColor by animateColorAsState(
-                            targetValue = if (isSelected) iCaseNavy else Color(0xFFCBD5E1),
+                            targetValue = if (isSelected) iCaseCharcoal else Color(0xFFD1D5DB),
                             animationSpec = tween(180),
                             label = "swatchBorderColor"
                         )
@@ -741,11 +944,7 @@ private fun ProductDetailContentBody(
                                         scaleY = swatchScale
                                     }
                                     .clip(CircleShape)
-                                    .border(
-                                        width = borderWidth,
-                                        color = borderColor,
-                                        shape = CircleShape
-                                    )
+                                    .border(borderWidth, borderColor, CircleShape)
                                     .padding(3.dp)
                                     .clip(CircleShape)
                                     .background(parsedColor)
@@ -756,118 +955,422 @@ private fun ProductDetailContentBody(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // Responsive Quantity Stepper + Add to Cart
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val stackControls = maxWidth < 300.dp
-            if (stackControls) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        // 3-Tab Pill Switcher matching Reference Screen 2: Description | Specifications | Reviews
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProductDetailTab.entries.forEach { tab ->
+                val isSelected = activeTab == tab
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) iCaseOrange else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "tabBg_${tab.name}"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) Color.White else iCaseCharcoal,
+                    animationSpec = tween(180),
+                    label = "tabFg_${tab.name}"
+                )
+                Surface(
+                    color = bgColor,
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .smoothPressClickable(pressedScale = 0.96f) { onSelectTab(tab) }
+                        .testTag("product_tab_${tab.name.lowercase()}")
                 ) {
-                    QuantityStepperPill(
-                        quantity = quantity,
-                        onDecrease = onDecreaseQty,
-                        onIncrease = onIncreaseQty,
-                        spec = spec
-                    )
-                    val stackedAddInteraction = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = onAddToCart,
-                        enabled = liveProduct.inStock,
-                        interactionSource = stackedAddInteraction,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = iCaseRed,
-                            disabledContainerColor = Color(0xFFCBD5E1)
-                        ),
-                        shape = RoundedCornerShape(24.dp),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .smoothPressScale(stackedAddInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
-                            .testTag("detail_add_to_cart")
+                            .padding(horizontal = 6.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (liveProduct.inStock) "Add to Cart" else "Out of Stock",
-                            fontSize = spec.sp(15),
+                            text = tab.title,
+                            fontSize = spec.sp(12.5f),
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = textColor,
                             maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    QuantityStepperPill(
-                        quantity = quantity,
-                        onDecrease = onDecreaseQty,
-                        onIncrease = onIncreaseQty,
-                        spec = spec
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    val rowAddInteraction = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = onAddToCart,
-                        enabled = liveProduct.inStock,
-                        interactionSource = rowAddInteraction,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = iCaseRed,
-                            disabledContainerColor = Color(0xFFCBD5E1)
-                        ),
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .smoothPressScale(rowAddInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
-                            .testTag("detail_add_to_cart")
-                    ) {
-                        Text(
-                            text = if (liveProduct.inStock) "Add to Cart" else "Out of Stock",
-                            fontSize = spec.sp(15),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Full width Dark Navy Pill Button: Buy Now
-        val buyNowInteraction = remember { MutableInteractionSource() }
-        Button(
-            onClick = onBuyNow,
-            enabled = liveProduct.inStock,
-            interactionSource = buyNowInteraction,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = iCaseNavy,
-                disabledContainerColor = Color(0xFF94A3B8)
-            ),
-            shape = RoundedCornerShape(24.dp),
+        // Active Tab Body
+        when (activeTab) {
+            ProductDetailTab.DESCRIPTION -> {
+                Text(
+                    text = liveProduct.description,
+                    fontSize = spec.sp(14),
+                    color = Color(0xFF4B5563),
+                    lineHeight = spec.sp(21)
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    color = SurfaceSubtle,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = iCaseOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "iCASE Care & Guarantee",
+                                fontSize = spec.sp(13.5f),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseCharcoal
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (liveProduct.isOneHourEligible) {
+                                "• Eligible for 1-Hour Express delivery in Edappal.\n• 100% Genuine quality check at doorstep."
+                            } else {
+                                "• Local delivery in 2–4 hours.\n• 100% Genuine quality check at doorstep."
+                            },
+                            fontSize = spec.sp(12.5f),
+                            color = Color(0xFF4B5563),
+                            lineHeight = spec.sp(18)
+                        )
+                    }
+                }
+
+                if (liveProduct.videoUrl.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val videoInteraction = remember { MutableInteractionSource() }
+                    OutlinedButton(
+                        onClick = onWatchVideo,
+                        interactionSource = videoInteraction,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, BorderLight),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .smoothPressScale(videoInteraction, pressedScale = 0.96f)
+                            .testTag("detail_watch_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = iCaseOrange,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Watch Product Video",
+                            fontSize = spec.sp(13.5f),
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseCharcoal
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Surface(
+                    color = iCaseOrangeLight,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .smoothPressClickable(pressedScale = 0.985f) { onNavigateToRepair() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Build,
+                            contentDescription = null,
+                            tint = iCaseOrangeDark,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .gentleWiggle()
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Need Device Repair?",
+                                fontSize = spec.sp(14),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseCharcoal
+                            )
+                            Text(
+                                text = "Free doorstep pickup by iCASE technicians",
+                                fontSize = spec.sp(12),
+                                color = Color(0xFF4B5563)
+                            )
+                        }
+                        Text(
+                            text = "Book →",
+                            fontSize = spec.sp(13),
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseOrangeDark
+                        )
+                    }
+                }
+            }
+
+            ProductDetailTab.SPECIFICATIONS -> {
+                Surface(
+                    color = SurfaceSubtle,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_specifications_panel")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        SpecificationRow("Category", liveProduct.category, spec)
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
+                        SpecificationRow(
+                            "Availability",
+                            if (liveProduct.inStock) "In Stock (${liveProduct.stockCount} units)" else "Out of Stock",
+                            spec
+                        )
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
+                        SpecificationRow(
+                            "Delivery",
+                            if (liveProduct.isOneHourEligible) "1-Hour Express Local Delivery" else "Same-Day Standard Delivery",
+                            spec
+                        )
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
+                        SpecificationRow(
+                            "Phone Fit",
+                            if (selectedPhone.isSelected) {
+                                if (fitsPhone) "Fits ${selectedPhone.displayName}" else "Universal / Check model"
+                            } else {
+                                "Select phone to verify"
+                            },
+                            spec
+                        )
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
+                        SpecificationRow("Warranty", "6 Months Replacement Support", spec)
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
+                        SpecificationRow("Seller", "iCASE Edappal, Malappuram", spec)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .smoothPressClickable(pressedScale = 0.985f) { onCallSupport() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = null,
+                            tint = iCaseOrange,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Questions? Call $storePhone or email $storeEmail",
+                            fontSize = spec.sp(12.5f),
+                            color = iCaseCharcoal,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            ProductDetailTab.REVIEWS -> {
+                ProductReviewsCard(
+                    ratingSummary = ratingSummary,
+                    reviews = productReviews,
+                    onWriteReviewClick = onWriteReviewClick,
+                    spec = spec
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecificationRow(label: String, value: String, spec: ResponsiveSpec) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = spec.sp(13),
+            color = Color(0xFF6B7280),
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            fontSize = spec.sp(13),
+            fontWeight = FontWeight.Bold,
+            color = iCaseCharcoal,
+            modifier = Modifier.weight(0.58f)
+        )
+    }
+}
+
+@Composable
+private fun StickyDarkAddToCartBar(
+    quantity: Int,
+    inStock: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    onAddToCart: () -> Unit,
+    spec: ResponsiveSpec,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = LocalReducedMotion.current
+    var addTapCount by remember { mutableIntStateOf(0) }
+    var isRecentlyAdded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(addTapCount) {
+        if (addTapCount > 0) {
+            isRecentlyAdded = true
+            delay(1600L)
+            isRecentlyAdded = false
+        }
+    }
+
+    val decreaseInteraction = remember { MutableInteractionSource() }
+    val increaseInteraction = remember { MutableInteractionSource() }
+    val addInteraction = remember { MutableInteractionSource() }
+    val addBtnColor by animateColorAsState(
+        targetValue = when {
+            !inStock -> Color(0xFF4B5563)
+            isRecentlyAdded -> iCaseGreen
+            else -> iCaseOrange
+        },
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+        label = "detailAddBtnColor"
+    )
+
+    Surface(
+        color = iCaseCharcoal,
+        shape = RoundedCornerShape(34.dp),
+        shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .smoothPressScale(buyNowInteraction, enabled = liveProduct.inStock, pressedScale = 0.95f)
-                .testTag("detail_buy_now")
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.ShoppingCart,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            // Quantity Stepper inside dark rounded pill matching Screen 2
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    IconButton(
+                        onClick = onDecrease,
+                        interactionSource = decreaseInteraction,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .smoothPressScale(decreaseInteraction, pressedScale = 0.88f)
+                            .testTag("detail_qty_decrease")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Decrease quantity",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = "$quantity",
+                        fontSize = spec.sp(15),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+                    IconButton(
+                        onClick = onIncrease,
+                        interactionSource = increaseInteraction,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .smoothPressScale(increaseInteraction, pressedScale = 0.88f)
+                            .testTag("detail_qty_increase")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Increase quantity",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Button(
+                onClick = {
+                    addTapCount++
+                    onAddToCart()
+                },
+                enabled = inStock,
+                interactionSource = addInteraction,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = addBtnColor,
+                    disabledContainerColor = Color(0xFF4B5563)
+                ),
+                shape = RoundedCornerShape(28.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(addInteraction, enabled = inStock, pressedScale = 0.95f)
+                    .testTag("detail_add_to_cart")
+            ) {
+                if (isRecentlyAdded && inStock) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
-                    text = if (liveProduct.inStock) "Buy Now →" else "Currently Unavailable",
+                    text = when {
+                        !inStock -> "Out of Stock"
+                        isRecentlyAdded -> "Added"
+                        else -> "Add to Cart"
+                    },
                     fontSize = spec.sp(15),
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -875,176 +1378,6 @@ private fun ProductDetailContentBody(
                     softWrap = false
                 )
             }
-        }
-
-        if (liveProduct.videoUrl.isNotBlank()) {
-            var showProductVideoDialog by remember { mutableStateOf(false) }
-            val watchVideoInteraction = remember { MutableInteractionSource() }
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { showProductVideoDialog = true },
-                interactionSource = watchVideoInteraction,
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .smoothPressScale(watchVideoInteraction, pressedScale = 0.95f)
-                    .testTag("detail_watch_video_button")
-            ) {
-                Text(
-                    text = "▶ Watch Product Video",
-                    fontSize = spec.sp(14),
-                    fontWeight = FontWeight.Bold,
-                    color = iCaseNavy
-                )
-            }
-            if (showProductVideoDialog) {
-                com.example.ui.components.MediaVideoPlayerDialog(
-                    title = liveProduct.name,
-                    videoUrl = liveProduct.videoUrl,
-                    onDismiss = { showProductVideoDialog = false }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Delivery Assurance Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, BorderLight),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Column(modifier = Modifier.padding(spec.cardPadding)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = iCaseBlue,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "iCASE Guarantee & Express Delivery",
-                        fontSize = spec.sp(13.5f),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (liveProduct.isOneHourEligible)
-                        "• Eligible for Express 1-Hour local home delivery.\n• 100% Genuine guaranteed with 6 months warranty.\n• Doorstep inspection before payment."
-                    else
-                        "• Standard Local Delivery (Arrives within 2-4 hours locally).\n• 100% Genuine guaranteed with 6 months warranty.\n• Doorstep inspection before payment.",
-                    fontSize = spec.sp(12.5f),
-                    color = Color(0xFF475569),
-                    lineHeight = spec.sp(18)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "Product Details",
-            fontSize = spec.sp(17),
-            fontWeight = FontWeight.Bold,
-            color = iCaseNavy
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = liveProduct.description,
-            fontSize = spec.sp(14),
-            color = Color(0xFF334155),
-            lineHeight = spec.sp(22)
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Cross-sell Repair
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .smoothPressClickable(pressedScale = 0.98f) { onNavigateToRepair() },
-            colors = CardDefaults.cardColors(containerColor = iCaseLightBlue.copy(alpha = 0.6f)),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Build,
-                    contentDescription = null,
-                    tint = iCaseBlue,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Need Device Repair Instead?",
-                        fontSize = spec.sp(15),
-                        fontWeight = FontWeight.Bold,
-                        color = iCaseNavy
-                    )
-                    Text(
-                        text = "Free doorstep pickup & certified technician service",
-                        fontSize = spec.sp(12),
-                        color = Color(0xFF475569)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Book Now →",
-                    fontSize = spec.sp(13),
-                    fontWeight = FontWeight.Bold,
-                    color = iCaseBlue,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Customer Ratings & Product Reviews Section
-        ProductReviewsCard(
-            ratingSummary = ratingSummary,
-            reviews = productReviews,
-            onWriteReviewClick = onWriteReviewClick,
-            spec = spec
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Customer Support Help note
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFF1F5F9))
-                .smoothPressClickable(pressedScale = 0.985f) { onCallSupport() }
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Phone,
-                contentDescription = null,
-                tint = iCaseBlue,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Customer Support: Call $storePhone or email $storeEmail",
-                fontSize = spec.sp(13),
-                color = Color(0xFF334155),
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }
@@ -1063,10 +1396,9 @@ private fun ProductReviewsCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("product_detail_reviews_card"),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceSubtle),
+        border = BorderStroke(1.dp, BorderLight)
     ) {
         Column(
             modifier = Modifier
@@ -1082,9 +1414,9 @@ private fun ProductReviewsCard(
                 Column {
                     Text(
                         text = "Customer Ratings & Reviews",
-                        fontSize = spec.sp(16),
+                        fontSize = spec.sp(15.5f),
                         fontWeight = FontWeight.Bold,
-                        color = iCaseNavy
+                        color = iCaseCharcoal
                     )
                     if (ratingSummary.reviewCount > 0) {
                         Row(
@@ -1094,37 +1426,38 @@ private fun ProductReviewsCard(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = iCaseGold,
+                                tint = iCaseOrange,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "${"%.1f".format(ratingSummary.averageRating)} / 5 • ${ratingSummary.reviewCount} review${if (ratingSummary.reviewCount == 1) "" else "s"}",
-                                fontSize = spec.sp(13),
+                                fontSize = spec.sp(12.5f),
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF475569)
+                                color = Color(0xFF4B5563)
                             )
                         }
                     } else {
                         Text(
                             text = "No customer reviews published yet",
                             fontSize = spec.sp(12),
-                            color = Color(0xFF64748B)
+                            color = Color(0xFF6B7280)
                         )
                     }
                 }
 
                 OutlinedButton(
                     onClick = onWriteReviewClick,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, iCaseOrange),
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 42.dp)
                         .testTag("write_product_review_button")
                 ) {
                     Text(
                         text = "Write Review ★",
-                        fontSize = spec.sp(12.5f),
+                        fontSize = spec.sp(12),
                         fontWeight = FontWeight.Bold,
-                        color = iCaseNavy
+                        color = iCaseOrange
                     )
                 }
             }
@@ -1134,9 +1467,9 @@ private fun ProductReviewsCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF8FAFC))
-                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, BorderLight, RoundedCornerShape(12.dp))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1154,7 +1487,7 @@ private fun ProductReviewsCard(
                                     text = review.customerName,
                                     fontSize = spec.sp(13),
                                     fontWeight = FontWeight.Bold,
-                                    color = iCaseNavy,
+                                    color = iCaseCharcoal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1172,7 +1505,7 @@ private fun ProductReviewsCard(
                                     Icon(
                                         imageVector = if (idx < review.rating) Icons.Default.Star else Icons.Outlined.StarOutline,
                                         contentDescription = null,
-                                        tint = if (idx < review.rating) iCaseGold else Color(0xFFCBD5E1),
+                                        tint = if (idx < review.rating) iCaseOrange else Color(0xFFD1D5DB),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -1181,7 +1514,7 @@ private fun ProductReviewsCard(
                         Text(
                             text = review.comment,
                             fontSize = spec.sp(13),
-                            color = Color(0xFF334155),
+                            color = Color(0xFF374151),
                             lineHeight = spec.sp(18)
                         )
                         if (review.adminReply.isNotBlank()) {
@@ -1203,7 +1536,7 @@ private fun ProductReviewsCard(
                         Text(
                             text = "${if (review.isVerified) "Verified Purchase • " else ""}${dateFormat.format(Date(review.createdAt))}",
                             fontSize = spec.sp(10.5f),
-                            color = Color(0xFF64748B)
+                            color = Color(0xFF6B7280)
                         )
                     }
                 }
@@ -1237,8 +1570,8 @@ private fun WriteProductReviewDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Rate & Review", fontWeight = FontWeight.Bold, color = iCaseNavy, fontSize = spec.sp(18))
-                Text(productName, fontSize = spec.sp(12.5f), color = iCaseBlue, fontWeight = FontWeight.SemiBold)
+                Text("Rate & Review", fontWeight = FontWeight.Bold, color = iCaseCharcoal, fontSize = spec.sp(18))
+                Text(productName, fontSize = spec.sp(12.5f), color = iCaseOrange, fontWeight = FontWeight.SemiBold)
             }
         },
         actions = {
@@ -1258,13 +1591,13 @@ private fun WriteProductReviewDialog(
                     }
                 },
                 interactionSource = submitReviewInteraction,
-                colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                colors = ButtonDefaults.buttonColors(containerColor = iCaseOrange),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .smoothPressScale(submitReviewInteraction, pressedScale = 0.95f)
                     .testTag("submit_product_review_button")
             ) {
-                Text("Submit Review")
+                Text("Submit Review", color = Color.White)
             }
         }
     ) {
@@ -1274,7 +1607,7 @@ private fun WriteProductReviewDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Your Star Rating", fontSize = spec.sp(12.5f), fontWeight = FontWeight.Bold, color = iCaseNavy)
+            Text("Your Star Rating", fontSize = spec.sp(12.5f), fontWeight = FontWeight.Bold, color = iCaseCharcoal)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 (1..5).forEach { star ->
                     IconButton(
@@ -1286,7 +1619,7 @@ private fun WriteProductReviewDialog(
                         Icon(
                             imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarOutline,
                             contentDescription = "$star Star",
-                            tint = if (star <= rating) iCaseGold else Color(0xFFCBD5E1),
+                            tint = if (star <= rating) iCaseOrange else Color(0xFFD1D5DB),
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -1327,43 +1660,6 @@ private fun WriteProductReviewDialog(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun QuantityStepperPill(
-    quantity: Int,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-    spec: ResponsiveSpec
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFFF1F5F9))
-            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(24.dp))
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-    ) {
-        IconButton(
-            onClick = onDecrease,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Icon(imageVector = Icons.Default.Remove, contentDescription = "Decrease", modifier = Modifier.size(16.dp))
-        }
-        Text(
-            text = "$quantity",
-            fontSize = spec.sp(15),
-            fontWeight = FontWeight.Bold,
-            color = iCaseNavy,
-            modifier = Modifier.padding(horizontal = 10.dp)
-        )
-        IconButton(
-            onClick = onIncrease,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Increase", modifier = Modifier.size(16.dp))
         }
     }
 }

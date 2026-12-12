@@ -8,14 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
-    primary = iCaseBlue,
+    primary = iCaseOrange,
     onPrimary = Color.White,
     primaryContainer = iCaseNavy,
     onPrimaryContainer = Color.White,
-    secondary = iCaseRed,
+    secondary = iCaseOrangeDark,
     onSecondary = Color.White,
-    secondaryContainer = iCaseRedLight,
-    onSecondaryContainer = iCaseRed,
+    secondaryContainer = iCaseOrangeLight,
+    onSecondaryContainer = iCaseOrangeDark,
     background = NavyDark,
     surface = SurfaceDark,
     onBackground = TextDarkPrimary,
@@ -23,14 +23,14 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = iCaseBlue,
+    primary = iCaseOrange,
     onPrimary = Color.White,
-    primaryContainer = iCaseLightBlue,
-    onPrimaryContainer = iCaseNavy,
-    secondary = iCaseRed,
+    primaryContainer = iCaseOrangeLight,
+    onPrimaryContainer = iCaseCharcoal,
+    secondary = iCaseOrangeDark,
     onSecondary = Color.White,
-    secondaryContainer = iCaseRedLight,
-    onSecondaryContainer = iCaseRed,
+    secondaryContainer = iCaseOrangeLight,
+    onSecondaryContainer = iCaseOrange,
     background = BackgroundLight,
     surface = SurfaceLight,
     onBackground = TextPrimary,

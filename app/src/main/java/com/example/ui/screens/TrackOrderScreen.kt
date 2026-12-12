@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,7 +74,9 @@ import com.example.data.ReviewEligibilityHelper
 import com.example.data.TrackingResult
 import com.example.ui.AppViewModel
 import com.example.ui.components.VerifiedReviewDialog
+import com.example.ui.components.gentleWiggle
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.components.tilt3dOnEntrance
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
@@ -137,9 +140,13 @@ fun TrackOrderScreen(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val backInteraction = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = { viewModel.navigateBack() },
-                            modifier = Modifier.size(48.dp)
+                            interactionSource = backInteraction,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .smoothPressScale(backInteraction, pressedScale = 0.92f)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -220,16 +227,19 @@ fun TrackOrderScreen(
                                     .testTag("track_search_input")
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val searchBtnInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
                                     if (searchId.isNotBlank()) {
                                         viewModel.searchTracking(searchId.trim())
                                     }
                                 },
+                                interactionSource = searchBtnInteraction,
                                 colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .heightIn(min = 52.dp)
+                                    .smoothPressScale(searchBtnInteraction, pressedScale = 0.94f)
                                     .testTag("track_search_button")
                             ) {
                                 if (isSearching) {
@@ -454,7 +464,9 @@ fun TrackOrderScreen(
                                             imageVector = Icons.Default.Build,
                                             contentDescription = null,
                                             tint = iCaseRed,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .gentleWiggle()
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
@@ -809,13 +821,16 @@ fun Screen9ProductOrderCard(
                     )
                     if (onWriteReview != null && ReviewEligibilityHelper.isOrderCompleted(order.status)) {
                         Spacer(modifier = Modifier.height(12.dp))
+                        val writeReviewInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = onWriteReview,
+                            interactionSource = writeReviewInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(writeReviewInteraction, pressedScale = 0.96f)
                                 .testTag("track_write_order_review_button")
                         ) {
                             Icon(imageVector = Icons.Default.RateReview, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -993,12 +1008,15 @@ fun Screen9RepairBookingCard(
 
                 if (onWriteReview != null && ReviewEligibilityHelper.isRepairCompleted(repair.status)) {
                     Spacer(modifier = Modifier.height(14.dp))
+                    val feedbackInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = onWriteReview,
+                        interactionSource = feedbackInteraction,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(feedbackInteraction, pressedScale = 0.96f)
                             .testTag("track_write_repair_feedback_button")
                     ) {
                         Icon(

@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.net.Uri
 import android.widget.VideoView
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,6 +102,7 @@ import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -708,7 +711,22 @@ fun TemperedGlassFinderCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val reducedMotion = LocalReducedMotion.current
+                    var glassAddCount by remember { mutableIntStateOf(0) }
+                    var glassAdded by remember { mutableStateOf(false) }
+                    LaunchedEffect(glassAddCount) {
+                        if (glassAddCount > 0) {
+                            glassAdded = true
+                            delay(1600L)
+                            glassAdded = false
+                        }
+                    }
                     val addCartInteraction = remember { MutableInteractionSource() }
+                    val glassBtnColor by animateColorAsState(
+                        targetValue = if (glassAdded) iCaseGreen else iCaseNavy,
+                        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+                        label = "glassAddBtnColor"
+                    )
                     Button(
                         onClick = {
                             val effectiveModel = if (isManualMode) manualModelInput.trim() else selectedModel
@@ -717,6 +735,7 @@ fun TemperedGlassFinderCard(
                                 return@Button
                             }
                             validationMessage = null
+                            glassAddCount++
                             onAddToCart(
                                 if (isManualMode) "CUSTOM" else selectedBrand,
                                 effectiveModel,
@@ -724,7 +743,7 @@ fun TemperedGlassFinderCard(
                             )
                         },
                         interactionSource = addCartInteraction,
-                        colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                        colors = ButtonDefaults.buttonColors(containerColor = glassBtnColor),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -733,14 +752,14 @@ fun TemperedGlassFinderCard(
                             .testTag("glass_add_to_cart_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ShoppingCart,
+                            imageVector = if (glassAdded) Icons.Default.Check else Icons.Default.ShoppingCart,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Add to Cart • ₹${resolvedPricing.finalPrice.roundToInt()}",
+                            text = if (glassAdded) "Added" else "Add to Cart • ₹${resolvedPricing.finalPrice.roundToInt()}",
                             fontSize = spec.sp(13.5f),
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -779,13 +798,15 @@ fun TemperedGlassFinderCard(
                             .smoothPressScale(waInteraction, pressedScale = 0.95f)
                             .testTag("glass_whatsapp_order_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Chat,
-                            contentDescription = "Ask or Order on WhatsApp",
-                            tint = Color(0xFF15803D),
-                            modifier = Modifier.size(18.dp)
+                        PulsingWhatsAppIcon(
+                            size = 24.dp,
+                            iconSize = 14.dp,
+                            badgeBg = Color(0xFF25D366),
+                            ringColor = Color(0xFF25D366),
+                            icon = Icons.Default.Chat,
+                            contentDescription = "Ask or Order on WhatsApp"
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Ask / Order on WhatsApp",
                             fontSize = spec.sp(13.5f),
@@ -1481,30 +1502,52 @@ fun CameraLensProtectionCard(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val reducedMotion = LocalReducedMotion.current
+                        var camAddCount by remember { mutableIntStateOf(0) }
+                        var camAdded by remember { mutableStateOf(false) }
+                        LaunchedEffect(camAddCount) {
+                            if (camAddCount > 0) {
+                                camAdded = true
+                                delay(1600L)
+                                camAdded = false
+                            }
+                        }
+                        val camAddInteraction = remember { MutableInteractionSource() }
+                        val camBtnBg by animateColorAsState(
+                            targetValue = if (camAdded) iCaseGreen else iCaseNavy,
+                            animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+                            label = "camAddBtnBg"
+                        )
                         Button(
-                            onClick = { onAddToCart(selectedBrand, selectedModel) },
-                            colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                            onClick = {
+                                camAddCount++
+                                onAddToCart(selectedBrand, selectedModel)
+                            },
+                            interactionSource = camAddInteraction,
+                            colors = ButtonDefaults.buttonColors(containerColor = camBtnBg),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(camAddInteraction, pressedScale = 0.95f)
                                 .testTag("camera_lens_add_to_cart_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ShoppingCart,
+                                imageVector = if (camAdded) Icons.Default.Check else Icons.Default.ShoppingCart,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Add to Cart • ₹${camPricing.finalPrice.roundToInt()}",
+                                text = if (camAdded) "Added" else "Add to Cart • ₹${camPricing.finalPrice.roundToInt()}",
                                 fontSize = spec.sp(13.5f),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
 
+                        val camWaInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = {
                                 onWhatsAppOrder(
@@ -1516,6 +1559,7 @@ fun CameraLensProtectionCard(
                                     )
                                 )
                             },
+                            interactionSource = camWaInteraction,
                             border = BorderStroke(1.2.dp, Color(0xFF16A34A)),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = Color(0xFFF0FDF4),
@@ -1525,15 +1569,18 @@ fun CameraLensProtectionCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(camWaInteraction, pressedScale = 0.95f)
                                 .testTag("camera_lens_whatsapp_order_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Chat,
-                                contentDescription = "Ask or Order on WhatsApp",
-                                tint = Color(0xFF15803D),
-                                modifier = Modifier.size(18.dp)
+                            PulsingWhatsAppIcon(
+                                size = 24.dp,
+                                iconSize = 14.dp,
+                                badgeBg = Color(0xFF25D366),
+                                ringColor = Color(0xFF25D366),
+                                icon = Icons.Default.Chat,
+                                contentDescription = "Ask or Order on WhatsApp"
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Ask / Order on WhatsApp",
                                 fontSize = spec.sp(13.5f),
@@ -2166,6 +2213,7 @@ fun PouchesFinderCard(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
+                    val otherWaInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             val cleanModel = otherAndroidModelInput.trim()
@@ -2184,20 +2232,24 @@ fun PouchesFinderCard(
                                 )
                             )
                         },
+                        interactionSource = otherWaInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .smoothPressScale(otherWaInteraction, pressedScale = 0.95f)
                             .testTag("pouch_other_android_whatsapp_order_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Chat,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                        PulsingWhatsAppIcon(
+                            size = 24.dp,
+                            iconSize = 14.dp,
+                            badgeBg = Color(0xFF25D366),
+                            ringColor = Color.White,
+                            icon = Icons.Default.Chat,
+                            contentDescription = "WhatsApp Chat"
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Ask / Order on WhatsApp",
                             fontSize = spec.sp(13),
@@ -2207,12 +2259,15 @@ fun PouchesFinderCard(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
+                    val stockWaInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = onWhatsAppStockPhotos,
+                        interactionSource = stockWaInteraction,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 44.dp)
+                            .smoothPressScale(stockWaInteraction, pressedScale = 0.95f)
                             .testTag("pouch_other_android_whatsapp_button")
                     ) {
                         Text(
@@ -2496,6 +2551,22 @@ fun PouchesFinderCard(
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
+                                val reducedMotionPouch = LocalReducedMotion.current
+                                var pouchAddCount by remember(pouch.id) { mutableIntStateOf(0) }
+                                var pouchAdded by remember(pouch.id) { mutableStateOf(false) }
+                                LaunchedEffect(pouchAddCount) {
+                                    if (pouchAddCount > 0) {
+                                        pouchAdded = true
+                                        delay(1600L)
+                                        pouchAdded = false
+                                    }
+                                }
+                                val pouchAddInteraction = remember { MutableInteractionSource() }
+                                val pouchBtnColor by animateColorAsState(
+                                    targetValue = if (pouchAdded) iCaseGreen else iCaseNavy,
+                                    animationSpec = tween(durationMillis = if (reducedMotionPouch) 0 else 200),
+                                    label = "pouchAddBtnColor"
+                                )
                                 Button(
                                     onClick = {
                                         if (selectedModel.isBlank()) {
@@ -2504,18 +2575,21 @@ fun PouchesFinderCard(
                                             showModelDialog = true
                                         } else {
                                             validationMessage = null
+                                            pouchAddCount++
                                             onAddPouchToCart(selectedTab, selectedModel, pouch, activeColorName)
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
+                                    interactionSource = pouchAddInteraction,
+                                    colors = ButtonDefaults.buttonColors(containerColor = pouchBtnColor),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
+                                        .smoothPressScale(pouchAddInteraction, pressedScale = 0.95f)
                                         .testTag("pouch_add_to_cart_${pouch.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ShoppingCart,
+                                        imageVector = if (pouchAdded) Icons.Default.Check else Icons.Default.ShoppingCart,
                                         contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(17.dp)
@@ -2523,6 +2597,7 @@ fun PouchesFinderCard(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = when {
+                                            pouchAdded -> "Added"
                                             selectedModel.isBlank() -> "Select Model & Add • ₹${pricing.finalPrice.roundToInt()}"
                                             activeColorName.isNotBlank() -> "Add $activeColorName to Cart • ₹${pricing.finalPrice.roundToInt()}"
                                             else -> "Add to Cart • ₹${pricing.finalPrice.roundToInt()}"

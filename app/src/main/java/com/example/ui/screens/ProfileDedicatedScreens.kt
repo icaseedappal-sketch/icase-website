@@ -2,10 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -52,8 +57,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,8 +85,10 @@ import com.example.data.ProductEntity
 import com.example.data.ReviewEligibilityHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
+import com.example.ui.components.LocalReducedMotion
 import com.example.ui.components.VerifiedReviewDialog
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -89,6 +98,7 @@ import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseGreen
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseRed
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1107,11 +1117,15 @@ fun WishlistScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
+                        val exploreInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = onExploreShop,
+                            interactionSource = exploreInteraction,
                             colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                             shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .smoothPressScale(exploreInteraction, pressedScale = 0.95f)
                         ) {
                             Text("Explore Shop →", fontWeight = FontWeight.Bold)
                         }
@@ -1197,6 +1211,17 @@ fun WishlistScreen(
                                         horizontalAlignment = Alignment.End,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val reducedMotion = LocalReducedMotion.current
+                                        var wishTapCount by remember(product.id) { mutableIntStateOf(0) }
+                                        var wishAdded by remember(product.id) { mutableStateOf(false) }
+                                        LaunchedEffect(wishTapCount) {
+                                            if (wishTapCount > 0) {
+                                                wishAdded = true
+                                                delay(1600L)
+                                                wishAdded = false
+                                            }
+                                        }
+                                        val removeInteraction = remember { MutableInteractionSource() }
                                         IconButton(
                                             onClick = {
                                                 viewModel.toggleWishlist(product.id)
@@ -1204,7 +1229,10 @@ fun WishlistScreen(
                                                     snackbarHostState.showSnackbar("Removed ${product.name} from Wishlist")
                                                 }
                                             },
-                                            modifier = Modifier.testTag("wishlist_remove_${product.id}")
+                                            interactionSource = removeInteraction,
+                                            modifier = Modifier
+                                                .smoothPressScale(removeInteraction, pressedScale = 0.90f)
+                                                .testTag("wishlist_remove_${product.id}")
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.DeleteOutline,
@@ -1212,22 +1240,49 @@ fun WishlistScreen(
                                                 tint = iCaseRed
                                             )
                                         }
+                                        val addInteraction = remember { MutableInteractionSource() }
+                                        val addBg by animateColorAsState(
+                                            targetValue = when {
+                                                !product.inStock -> Color(0xFFCBD5E1)
+                                                wishAdded -> iCaseGreen
+                                                else -> iCaseNavy
+                                            },
+                                            animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
+                                            label = "wishlistAddBg"
+                                        )
                                         Button(
                                             onClick = {
+                                                wishTapCount++
                                                 viewModel.addToCart(product)
                                                 scope.launch {
                                                     snackbarHostState.showSnackbar("Added ${product.name} to cart")
                                                 }
                                             },
                                             enabled = product.inStock,
-                                            colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
-                                            shape = RoundedCornerShape(8.dp),
+                                            interactionSource = addInteraction,
+                                            colors = ButtonDefaults.buttonColors(containerColor = addBg),
+                                            shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.heightIn(min = 38.dp)
+                                            modifier = Modifier
+                                                .heightIn(min = 40.dp)
+                                                .smoothPressScale(addInteraction, enabled = product.inStock, pressedScale = 0.94f)
+                                                .testTag("wishlist_add_${product.id}")
                                         ) {
+                                            if (product.inStock) {
+                                                Icon(
+                                                    imageVector = if (wishAdded) Icons.Default.Check else Icons.Default.Add,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                            }
                                             Text(
-                                                text = if (product.inStock) "Add" else "Sold Out",
-                                                fontSize = spec.sp(11),
+                                                text = when {
+                                                    !product.inStock -> "Sold Out"
+                                                    wishAdded -> "Added"
+                                                    else -> "Add"
+                                                },
+                                                fontSize = spec.sp(11.5f),
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 softWrap = false

@@ -81,6 +81,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screenStack.value = listOf(Screen.Home)
     }
 
+    fun navigateToShopCategory(category: String) {
+        selectedCategory.value = category
+        navigateTo(Screen.Shop)
+    }
+
+    // User's Selected Phone Model ("Select your phone" & "Fits your phone")
+    val selectedPhoneBrand: StateFlow<String> = repository.selectedPhoneBrand
+    val selectedPhoneModel: StateFlow<String> = repository.selectedPhoneModel
+    val hasCompletedPhoneOnboarding: StateFlow<Boolean> = repository.hasCompletedPhoneOnboarding
+
+    fun selectUserPhone(brand: String, model: String) {
+        repository.selectUserPhone(brand, model)
+    }
+
+    fun skipPhoneSelection() {
+        repository.skipPhoneSelection()
+    }
+
     // Products & Categories
     val allProducts = repository.allProducts.stateIn(
         viewModelScope,
@@ -196,8 +214,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ScreenGuardAdminConfig()
     )
 
-    fun addToCart(product: ProductEntity, quantity: Int = 1) {
-        repository.addToCart(product, quantity)
+    fun addToCart(product: ProductEntity, quantity: Int = 1, selectedColor: String = "") {
+        repository.addToCart(product, quantity, selectedColor)
     }
 
     fun addTemperedGlassToCart(

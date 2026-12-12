@@ -11,12 +11,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +48,8 @@ import com.example.ui.components.AppBottomNav
 import com.example.ui.components.AppNavigationRail
 import com.example.ui.components.AppTopBar
 import com.example.ui.components.ConcealedAdminPasswordDialog
+import com.example.ui.components.LocalReducedMotion
+import com.example.ui.components.rememberSystemReducedMotion
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CartAndCheckoutScreen
@@ -61,6 +61,7 @@ import com.example.ui.screens.ProductDetailScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RepairPickupScreen
 import com.example.ui.screens.ScreenGuardsScreen
+import com.example.ui.screens.SelectPhoneScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.TrackOrderScreen
 import com.example.ui.screens.WishlistScreen
@@ -82,8 +83,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ProvideResponsiveLayout {
-                MyApplicationTheme {
-                    MainApp()
+                val reducedMotion = rememberSystemReducedMotion()
+                CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+                    MyApplicationTheme {
+                        MainApp()
+                    }
                 }
             }
         }
@@ -97,6 +101,9 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
     val spec = LocalResponsiveSpec.current
     val currentScreen by viewModel.currentScreen.collectAsState()
     val customerProfile by viewModel.customerProfile.collectAsState()
+    val selectedPhoneBrand by viewModel.selectedPhoneBrand.collectAsState()
+    val selectedPhoneModel by viewModel.selectedPhoneModel.collectAsState()
+    val hasCompletedPhoneOnboarding by viewModel.hasCompletedPhoneOnboarding.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val totalCartCount = cartItems.sumOf { it.quantity }
     val showAdminDialog by viewModel.showAdminPasswordDialog.collectAsState()
@@ -159,6 +166,22 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
         return
     }
 
+    if (!hasCompletedPhoneOnboarding) {
+        SelectPhoneScreen(
+            initialBrand = selectedPhoneBrand,
+            initialModel = selectedPhoneModel,
+            onPhoneConfirmed = { brand, model ->
+                viewModel.selectUserPhone(brand, model)
+                viewModel.navigateToHome()
+            },
+            onSkip = {
+                viewModel.skipPhoneSelection()
+                viewModel.navigateToHome()
+            }
+        )
+        return
+    }
+
     // Intercept back key when on sub-screen
     BackHandler(enabled = currentScreen !is Screen.Home) {
         if (currentScreen is Screen.AdminDashboard) {
@@ -168,9 +191,11 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    val isDedicatedSubPage = currentScreen is Screen.AdminDashboard ||
+    val isDedicatedSubPage = currentScreen is Screen.Home ||
+        currentScreen is Screen.AdminDashboard ||
         currentScreen is Screen.ProductDetail ||
         currentScreen is Screen.Shop ||
+        currentScreen is Screen.Cart ||
         currentScreen is Screen.ScreenGuards ||
         currentScreen is Screen.MyOrders ||
         currentScreen is Screen.MyRepairs ||
@@ -179,15 +204,16 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
 
     val hideBottomNav = currentScreen is Screen.AdminDashboard ||
         currentScreen is Screen.ProductDetail ||
+        currentScreen is Screen.Cart ||
         currentScreen is Screen.MyOrders ||
         currentScreen is Screen.MyRepairs ||
-        currentScreen is Screen.MyAddresses ||
-        currentScreen is Screen.Wishlist
+        currentScreen is Screen.MyAddresses
 
     Row(modifier = Modifier.fillMaxSize()) {
         if (!hideBottomNav && spec.useNavRail) {
             AppNavigationRail(
                 currentScreen = currentScreen,
+                cartCount = totalCartCount,
                 onNavigate = { screen -> viewModel.navigateTo(screen) }
             )
         }
@@ -219,55 +245,56 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                 }
             }
         ) { innerPadding ->
+            val reducedMotion = LocalReducedMotion.current
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
-                    val primaryTabs = setOf(
-                        Screen.Home::class,
-                        Screen.RepairPickup::class,
-                        Screen.TrackOrder::class,
-                        Screen.Profile::class
-                    )
-                    val initialIsPrimary = initialState::class in primaryTabs
-                    val targetIsPrimary = targetState::class in primaryTabs
-                    val duration = 300
-                    val easing = FastOutSlowInEasing
+                    if (reducedMotion) {
+                        (fadeIn(tween(40)) togetherWith fadeOut(tween(40)))
+                            .using(SizeTransform(clip = false))
+                    } else {
+                        val primaryTabs = setOf(
+                            Screen.Home::class,
+                            Screen.RepairPickup::class,
+                            Screen.TrackOrder::class,
+                            Screen.Profile::class
+                        )
+                        val initialIsPrimary = initialState::class in primaryTabs
+                        val targetIsPrimary = targetState::class in primaryTabs
+                        val enterDuration = 220
+                        val exitDuration = 160
+                        val easing = FastOutSlowInEasing
 
-                    when {
-                        initialIsPrimary && !targetIsPrimary -> {
-                            // Forward push into dedicated sub-page: 300ms fade + subtle upward & forward glide
-                            (slideInVertically(tween(duration, easing = easing)) { it / 22 } +
-                                slideInHorizontally(tween(duration, easing = easing)) { it / 10 } +
-                                fadeIn(tween(duration, easing = easing)) +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(duration, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(220, easing = easing)) { -it / 12 } +
-                                    fadeOut(tween(180)))
-                        }
-                        !initialIsPrimary && targetIsPrimary -> {
-                            // Pop back to primary tab: 300ms fade + subtle upward reveal
-                            (slideInVertically(tween(duration, easing = easing)) { it / 24 } +
-                                fadeIn(tween(duration, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(220, easing = easing)) { it / 8 } +
-                                    fadeOut(tween(180)) +
-                                    scaleOut(targetScale = 0.985f, animationSpec = tween(180)))
-                        }
-                        !initialIsPrimary && !targetIsPrimary -> {
-                            // Sub-page to sub-page transition (e.g., Shop -> ProductDetail -> Cart)
-                            (slideInVertically(tween(duration, easing = easing)) { it / 22 } +
-                                slideInHorizontally(tween(duration, easing = easing)) { it / 12 } +
-                                fadeIn(tween(duration, easing = easing))) togetherWith
-                                (slideOutHorizontally(tween(200, easing = easing)) { -it / 10 } +
-                                    fadeOut(tween(170)))
-                        }
-                        else -> {
-                            // Primary tab switching: crisp 300ms fade-in + subtle upward slide
-                            (fadeIn(tween(duration, easing = easing)) +
-                                slideInVertically(tween(duration, easing = easing)) { it / 20 } +
-                                scaleIn(initialScale = 0.99f, animationSpec = tween(duration, easing = easing))) togetherWith
-                                (fadeOut(tween(180, easing = easing)) +
-                                    slideOutVertically(tween(180, easing = easing)) { -it / 30 })
-                        }
-                    }.using(SizeTransform(clip = false))
+                        when {
+                            initialIsPrimary && !targetIsPrimary -> {
+                                // Push into detail/sub-page: smooth horizontal slide + fade
+                                (slideInHorizontally(tween(enterDuration, easing = easing)) { it / 8 } +
+                                    fadeIn(tween(enterDuration, easing = easing))) togetherWith
+                                    (slideOutHorizontally(tween(exitDuration, easing = easing)) { -it / 10 } +
+                                        fadeOut(tween(exitDuration)))
+                            }
+                            !initialIsPrimary && targetIsPrimary -> {
+                                // Pop back to primary tab: smooth reverse horizontal slide + fade
+                                (slideInHorizontally(tween(enterDuration, easing = easing)) { -it / 10 } +
+                                    fadeIn(tween(enterDuration, easing = easing))) togetherWith
+                                    (slideOutHorizontally(tween(exitDuration, easing = easing)) { it / 8 } +
+                                        fadeOut(tween(exitDuration)))
+                            }
+                            !initialIsPrimary && !targetIsPrimary -> {
+                                // Sub-page to sub-page transition (e.g., Shop -> ProductDetail -> Cart)
+                                (slideInHorizontally(tween(enterDuration, easing = easing)) { it / 8 } +
+                                    fadeIn(tween(enterDuration, easing = easing))) togetherWith
+                                    (slideOutHorizontally(tween(exitDuration, easing = easing)) { -it / 10 } +
+                                        fadeOut(tween(exitDuration)))
+                            }
+                            else -> {
+                                // Primary tab switching: light fade + subtle upward slide
+                                (fadeIn(tween(enterDuration, easing = easing)) +
+                                    slideInVertically(tween(enterDuration, easing = easing)) { it / 28 }) togetherWith
+                                    fadeOut(tween(exitDuration, easing = easing))
+                            }
+                        }.using(SizeTransform(clip = false))
+                    }
                 },
                 label = "mainScreenTransition",
                 modifier = Modifier

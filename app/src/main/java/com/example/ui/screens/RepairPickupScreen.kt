@@ -34,9 +34,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
@@ -80,8 +82,11 @@ import com.example.data.InitialData
 import com.example.data.RepairBookingEntity
 import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
+import com.example.ui.components.PulsingWhatsAppIcon
 import com.example.ui.components.SearchableDeviceSelector
+import com.example.ui.components.gentleWiggle
 import com.example.ui.components.smoothPressClickable
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BackgroundLight
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
@@ -107,12 +112,14 @@ fun RepairPickupScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val customerProfile by viewModel.customerProfile.collectAsState()
+    val selectedPhoneBrand by viewModel.selectedPhoneBrand.collectAsState()
+    val selectedPhoneModel by viewModel.selectedPhoneModel.collectAsState()
     val storePhone by viewModel.storePhone.collectAsState()
     val storeEmail by viewModel.storeEmail.collectAsState()
     val isBookingRepair by viewModel.isBookingRepair.collectAsState()
 
-    var brandName by remember { mutableStateOf("") }
-    var modelName by remember { mutableStateOf("") }
+    var brandName by remember(selectedPhoneBrand) { mutableStateOf(selectedPhoneBrand) }
+    var modelName by remember(selectedPhoneModel) { mutableStateOf(selectedPhoneModel) }
     val selectedComplaints = remember { mutableStateListOf<String>() }
     var problemDescription by remember { mutableStateOf("") }
     var photoUriString by remember { mutableStateOf<String?>(null) }
@@ -184,6 +191,7 @@ fun RepairPickupScreen(
                 }
             },
             confirmButton = {
+                val confirmInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         if (isBookingRepair) return@Button
@@ -212,10 +220,12 @@ fun RepairPickupScreen(
                         )
                     },
                     enabled = !isBookingRepair,
+                    interactionSource = confirmInteraction,
                     colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
+                        .smoothPressScale(confirmInteraction, enabled = !isBookingRepair, pressedScale = 0.95f)
                         .testTag("confirm_repair_final_submit_button")
                 ) {
                     if (isBookingRepair) {
@@ -232,11 +242,15 @@ fun RepairPickupScreen(
                 }
             },
             dismissButton = {
+                val editInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = { showPreConfirmDialog = false },
                     enabled = !isBookingRepair,
+                    interactionSource = editInteraction,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .smoothPressScale(editInteraction, enabled = !isBookingRepair, pressedScale = 0.95f)
                 ) {
                     Text("Edit Details", color = iCaseNavy)
                 }
@@ -311,7 +325,9 @@ fun RepairPickupScreen(
                                 imageVector = Icons.Default.Build,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .gentleWiggle()
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -565,6 +581,7 @@ fun RepairPickupScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         // Optional Photo Upload
+                        val photoButtonInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = {
                                 photoPickerLauncher.launch(
@@ -573,11 +590,13 @@ fun RepairPickupScreen(
                                     )
                                 )
                             },
+                            interactionSource = photoButtonInteraction,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, if (photoUriString != null) iCaseGreen else iCaseBlue.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .smoothPressScale(photoButtonInteraction, pressedScale = 0.96f)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AddAPhoto,
@@ -995,6 +1014,7 @@ fun RepairPickupScreen(
                         }
                     }
 
+                    val reviewRepairInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             if (isBookingRepair) return@Button
@@ -1028,11 +1048,13 @@ fun RepairPickupScreen(
                             showPreConfirmDialog = true
                         },
                         enabled = !isBookingRepair,
+                        interactionSource = reviewRepairInteraction,
                         colors = ButtonDefaults.buttonColors(containerColor = iCaseRed),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 54.dp)
+                            .smoothPressScale(reviewRepairInteraction, enabled = !isBookingRepair, pressedScale = 0.96f)
                             .testTag("confirm_repair_booking_button")
                     ) {
                         if (isBookingRepair) {
@@ -1052,7 +1074,9 @@ fun RepairPickupScreen(
                             Icon(
                                 imageVector = Icons.Default.Build,
                                 contentDescription = null,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier
+                                    .size(19.dp)
+                                    .gentleWiggle()
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -1240,20 +1264,23 @@ fun RepairSuccessDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val repairWhatsAppInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = onSendWhatsApp,
+                    interactionSource = repairWhatsAppInteraction,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .smoothPressScale(repairWhatsAppInteraction, pressedScale = 0.95f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = null,
-                        tint = Color(0xFF25D366),
-                        modifier = Modifier.size(18.dp)
+                    PulsingWhatsAppIcon(
+                        size = 24.dp,
+                        iconSize = 13.dp,
+                        icon = Icons.Default.Chat,
+                        contentDescription = null
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Send WhatsApp Confirmation",
                         color = Color(0xFF1E293B),
@@ -1264,20 +1291,28 @@ fun RepairSuccessDialog(
             }
         },
         confirmButton = {
+            val trackRepairInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onTrackRepair,
+                interactionSource = trackRepairInteraction,
                 colors = ButtonDefaults.buttonColors(containerColor = iCaseNavy),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(trackRepairInteraction, pressedScale = 0.95f)
             ) {
                 Text("Track Repair Status")
             }
         },
         dismissButton = {
+            val doneInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
                 onClick = onDismiss,
+                interactionSource = doneInteraction,
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .smoothPressScale(doneInteraction, pressedScale = 0.95f)
             ) {
                 Text("Done")
             }

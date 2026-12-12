@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 data class CartItem(
     val product: ProductEntity,
-    val quantity: Int
+    val quantity: Int,
+    val selectedColor: String = ""
 )
 
 data class OrderItemJson(

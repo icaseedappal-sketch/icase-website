@@ -8,6 +8,7 @@ object InitialData {
         "Fast Chargers",
         "Audio",
         "Cables",
+        "Power banks",
         "Accessories"
     )
 
@@ -204,6 +205,51 @@ object InitialData {
             isPopular = false,
             popularityRank = 12,
             colorOptionsJson = """[{"name":"Space Gray","hex":"#475569"},{"name":"Natural Silver","hex":"#CBD5E1"}]"""
+        ),
+        ProductEntity(
+            id = "prod_13",
+            name = "MagSafe 10000mAh Magnetic Wireless Power Bank",
+            category = "Power banks",
+            description = "Slim 15W MagSafe wireless + 20W USB-C wired fast charging power bank with strong N52 magnets and LED battery readout.",
+            price = 1499.0,
+            originalPrice = 1999.0,
+            imageUrl = "https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?w=500&auto=format&fit=crop&q=80",
+            inStock = true,
+            stockCount = 24,
+            isOneHourEligible = true,
+            isPopular = true,
+            popularityRank = 13,
+            colorOptionsJson = """[{"name":"Sunset Orange","hex":"#FF660E"},{"name":"Obsidian Black","hex":"#141414"},{"name":"Titanium Silver","hex":"#CBD5E1"}]"""
+        ),
+        ProductEntity(
+            id = "prod_14",
+            name = "22.5W SuperFast 20000mAh PD Power Bank",
+            category = "Power banks",
+            description = "High-capacity dual USB-C & USB-A portable power bank with digital percentage display and multi-layer surge protection.",
+            price = 1299.0,
+            originalPrice = 1799.0,
+            imageUrl = "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=500&auto=format&fit=crop&q=80",
+            inStock = true,
+            stockCount = 30,
+            isOneHourEligible = true,
+            isPopular = false,
+            popularityRank = 14,
+            colorOptionsJson = """[{"name":"Matte Black","hex":"#1E293B"},{"name":"Navy Blue","hex":"#1B2A4A"}]"""
+        ),
+        ProductEntity(
+            id = "prod_15",
+            name = "iPhone 16 Pro Liquid Silicone MagSafe Case",
+            category = "Cases",
+            description = "Silky soft-touch liquid silicone case with microfiber inner lining, raised camera bezel, and aligned MagSafe ring.",
+            price = 549.0,
+            originalPrice = 899.0,
+            imageUrl = "https://images.unsplash.com/photo-1592899677977-9c10ca588bbd?w=500&auto=format&fit=crop&q=80",
+            inStock = true,
+            stockCount = 36,
+            isOneHourEligible = true,
+            isPopular = true,
+            popularityRank = 15,
+            colorOptionsJson = """[{"name":"Tangerine Orange","hex":"#FF660E"},{"name":"Midnight Black","hex":"#141414"},{"name":"Ocean Blue","hex":"#1D4ED8"},{"name":"Stone Gray","hex":"#9CA3AF"}]"""
         )
     )
 

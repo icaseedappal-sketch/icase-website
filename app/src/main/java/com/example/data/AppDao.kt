@@ -78,8 +78,11 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM orders")
     fun getOrdersCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM orders WHERE status != 'Delivered'")
+    @Query("SELECT COUNT(*) FROM orders WHERE status NOT IN ('Delivered', 'Installed', 'Cancelled')")
     fun getPendingOrdersCount(): Flow<Int>
+
+    @Query("UPDATE orders SET status = 'Cancelled', cancelReason = :reason, statusNotes = :reason, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun cancelOrder(id: String, reason: String, updatedAt: Long)
 
     // Repair Bookings
     @Query("SELECT * FROM repair_bookings ORDER BY createdAt DESC")
@@ -103,6 +106,9 @@ interface AppDao {
     @Query("UPDATE repair_bookings SET status = :status, adminNotes = :adminNotes, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateRepairStatus(id: String, status: String, adminNotes: String, updatedAt: Long)
 
+    @Query("UPDATE repair_bookings SET status = :status, adminNotes = :adminNotes, quotedPrice = :quotedPrice, estimatedDate = :estimatedDate, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateRepairDetails(id: String, status: String, adminNotes: String, quotedPrice: Double, estimatedDate: String, updatedAt: Long)
+
     @Query("UPDATE repair_bookings SET preferredDate = :newDate, preferredTimeSlot = :newSlot, adminNotes = :notes, updatedAt = :updatedAt WHERE id = :id")
     suspend fun rescheduleRepair(id: String, newDate: String, newSlot: String, notes: String, updatedAt: Long)
 
@@ -115,7 +121,7 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM repair_bookings")
     fun getRepairsCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM repair_bookings WHERE status != 'Delivered'")
+    @Query("SELECT COUNT(*) FROM repair_bookings WHERE status NOT IN ('Delivered', 'Cancelled')")
     fun getPendingRepairsCount(): Flow<Int>
 
     // Settings

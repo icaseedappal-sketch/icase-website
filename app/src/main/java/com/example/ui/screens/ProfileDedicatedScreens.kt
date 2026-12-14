@@ -83,6 +83,7 @@ import com.example.data.GoogleAuthHelper
 import com.example.data.JsonHelper
 import com.example.data.ProductEntity
 import com.example.data.ReviewEligibilityHelper
+import com.example.data.StoreLogicHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.GpsDetectLocationButton
 import com.example.ui.components.LocalReducedMotion
@@ -331,8 +332,8 @@ fun MyOrdersScreen(
         } else {
             val filteredOrders = remember(myOrders, statusFilter) {
                 when (statusFilter) {
-                    "Active" -> myOrders.filter { !it.status.equals("Delivered", ignoreCase = true) }
-                    "Delivered" -> myOrders.filter { it.status.equals("Delivered", ignoreCase = true) }
+                    "Active" -> myOrders.filter { StoreLogicHelper.isOrderActive(it.status) }
+                    "Delivered" -> myOrders.filter { it.status.equals("Delivered", ignoreCase = true) || it.status.equals("Installed", ignoreCase = true) }
                     else -> myOrders
                 }
             }
@@ -635,7 +636,7 @@ fun MyRepairsScreen(
         } else {
             val filteredRepairs = remember(myRepairs, statusFilter) {
                 when (statusFilter) {
-                    "Active" -> myRepairs.filter { !it.status.equals("Delivered", ignoreCase = true) }
+                    "Active" -> myRepairs.filter { StoreLogicHelper.isRepairActive(it.status) }
                     "Delivered" -> myRepairs.filter { it.status.equals("Delivered", ignoreCase = true) }
                     else -> myRepairs
                 }

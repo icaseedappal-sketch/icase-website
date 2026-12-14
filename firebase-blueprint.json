@@ -11,41 +11,154 @@
         "description": { "type": "string", "description": "Detailed description" },
         "price": { "type": "number", "description": "Current selling price in INR" },
         "originalPrice": { "type": "number", "description": "Original retail price in INR" },
-        "imageUrl": { "type": "string", "description": "Product image URL" },
+        "imageUrl": { "type": "string", "description": "Primary product image URL" },
+        "extraImagesJson": { "type": "string", "description": "JSON array of extra product photo URLs" },
+        "colorOptionsJson": { "type": "string", "description": "JSON array of available color names" },
+        "compatibleModelsJson": { "type": "string", "description": "JSON array of compatible phone model names" },
+        "videoUrl": { "type": "string", "description": "Optional demo video URL" },
         "inStock": { "type": "boolean", "description": "Stock availability flag" },
         "stockCount": { "type": "integer", "description": "Available inventory units" },
+        "isVisible": { "type": "boolean", "description": "Catalog visibility flag" },
+        "isFeatured": { "type": "boolean", "description": "Featured product badge flag" },
         "isOneHourEligible": { "type": "boolean", "description": "Eligible for 1-hour express delivery in Edappal" },
         "isPopular": { "type": "boolean", "description": "Showcased in popular items" },
         "popularityRank": { "type": "integer", "description": "Rank for sorting popular products" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+        "updatedAt": { "type": "integer", "description": "Epoch millis of last update" }
       },
       "required": ["id", "name", "category", "price", "imageUrl", "inStock"]
     },
+    "Category": {
+      "title": "Category",
+      "description": "Dynamic shop category tile synced across customer devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Category ID" },
+        "name": { "type": "string", "description": "Display category name" },
+        "iconKey": { "type": "string", "description": "Icon identifier" },
+        "colorHex": { "type": "string", "description": "Accent hex color" },
+        "sortOrder": { "type": "integer", "description": "Display sort order" },
+        "visible": { "type": "boolean", "description": "Visibility toggle" },
+        "updatedAt": { "type": "integer", "description": "Epoch millis of last update" }
+      },
+      "required": ["id", "name"]
+    },
+    "PhoneBrand": {
+      "title": "PhoneBrand",
+      "description": "Supported smartphone brand",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Brand ID" },
+        "name": { "type": "string", "description": "Brand name" },
+        "sortOrder": { "type": "integer", "description": "Sort order" },
+        "visible": { "type": "boolean", "description": "Visibility toggle" },
+        "updatedAt": { "type": "integer", "description": "Epoch millis updated" }
+      },
+      "required": ["id", "name"]
+    },
+    "PhoneModel": {
+      "title": "PhoneModel",
+      "description": "Supported smartphone model with release year and search keywords",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Model ID" },
+        "brand": { "type": "string", "description": "Parent brand name" },
+        "name": { "type": "string", "description": "Model display name" },
+        "year": { "type": "integer", "description": "Release year used for newest-first sorting" },
+        "keywords": { "type": "string", "description": "Search keywords list" },
+        "visible": { "type": "boolean", "description": "Visibility toggle" },
+        "createdAt": { "type": "integer", "description": "Epoch millis created" },
+        "updatedAt": { "type": "integer", "description": "Epoch millis updated" }
+      },
+      "required": ["id", "brand", "name"]
+    },
+    "PhoneModelRequest": {
+      "title": "PhoneModelRequest",
+      "description": "Customer request submitted when their phone model is not listed",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Request ID" },
+        "brand": { "type": "string", "description": "Requested brand" },
+        "modelName": { "type": "string", "description": "Requested phone model name" },
+        "userId": { "type": "string", "description": "Requester UID" },
+        "customerName": { "type": "string", "description": "Customer display name" },
+        "status": { "type": "string", "description": "Pending / Approved / Dismissed" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp created" }
+      },
+      "required": ["id", "brand", "modelName", "status"]
+    },
+    "HomeBanner": {
+      "title": "HomeBanner",
+      "description": "Admin-managed promotional carousel banner for the Home screen",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Banner ID" },
+        "smallLabel": { "type": "string", "description": "Top eyebrow badge text" },
+        "heading": { "type": "string", "description": "Main headline" },
+        "offerText": { "type": "string", "description": "Offer subtitle" },
+        "buttonText": { "type": "string", "description": "CTA button label" },
+        "imageUrl": { "type": "string", "description": "Banner artwork image URL" },
+        "targetType": { "type": "string", "enum": ["CATEGORY", "PRODUCT"], "description": "Tap destination type" },
+        "targetValue": { "type": "string", "description": "Category name or Product ID" },
+        "startDate": { "type": "string", "description": "Optional yyyy-MM-dd start date" },
+        "endDate": { "type": "string", "description": "Optional yyyy-MM-dd end date" },
+        "layout": { "type": "string", "enum": ["DARK_RIGHT", "FULL_IMAGE"], "description": "Banner visual layout" },
+        "active": { "type": "boolean", "description": "Active toggle" },
+        "sortOrder": { "type": "integer", "description": "Display order" }
+      },
+      "required": ["id", "heading", "buttonText", "active"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon code validated per document",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Uppercase coupon code" },
+        "type": { "type": "string", "enum": ["PERCENTAGE", "FLAT"], "description": "Discount calculation type" },
+        "value": { "type": "number", "description": "Percentage or flat INR amount" },
+        "minOrderAmount": { "type": "number", "description": "Minimum subtotal required" },
+        "maxDiscount": { "type": "number", "description": "Maximum discount cap in INR" },
+        "expiryDate": { "type": "string", "description": "Optional yyyy-MM-dd expiration date" },
+        "usageLimit": { "type": "integer", "description": "0 for unlimited or max redemptions" },
+        "usedCount": { "type": "integer", "description": "Number of redemptions" },
+        "active": { "type": "boolean", "description": "Whether coupon is enabled" }
+      },
+      "required": ["code", "type", "value", "active"]
+    },
     "Order": {
       "title": "Order",
-      "description": "Customer order containing purchased accessories",
+      "description": "Customer order containing purchased accessories and optional glass installation slot",
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "Order ID, e.g. ORD-10294" },
+        "userId": { "type": "string", "description": "Authenticated user UID" },
         "customerName": { "type": "string", "description": "Customer full name" },
         "customerPhone": { "type": "string", "description": "Contact phone number" },
         "whatsappNumber": { "type": "string", "description": "Customer WhatsApp number" },
-        "deliveryAddress": { "type": "string", "description": "Delivery address" },
-        "deliveryType": { "type": "string", "enum": ["STANDARD", "ONE_HOUR"], "description": "Delivery speed" },
+        "deliveryAddress": { "type": "string", "description": "Delivery address or shop pickup location" },
+        "deliveryType": { "type": "string", "enum": ["STANDARD", "ONE_HOUR", "SHOP_PICKUP"], "description": "Delivery speed or pickup" },
+        "subtotal": { "type": "number", "description": "Items subtotal in INR" },
         "deliveryFee": { "type": "number", "description": "Delivery fee amount in INR" },
+        "installCharge": { "type": "number", "description": "Installation charge in INR" },
+        "discountAmount": { "type": "number", "description": "Coupon discount amount in INR" },
         "totalAmount": { "type": "number", "description": "Total order amount in INR" },
+        "phoneModel": { "type": "string", "description": "Customer phone model for fit verification" },
+        "installationOption": { "type": "string", "description": "Shop Installation / Home Installation / Delivery / Pickup" },
+        "installDay": { "type": "string", "description": "Scheduled installation day" },
+        "installTimeSlot": { "type": "string", "description": "Scheduled installation time slot" },
+        "couponCode": { "type": "string", "description": "Applied coupon code" },
+        "paymentMethod": { "type": "string", "description": "Payment method" },
+        "cancelReason": { "type": "string", "description": "Cancellation reason if cancelled" },
         "status": {
           "type": "string",
-          "enum": ["Order Received", "Processing", "Out for Delivery", "Delivered"],
+          "enum": ["Pending", "Confirmed", "Technician assigned", "On the way", "Out for delivery", "Installed", "Delivered", "Cancelled"],
           "description": "Real-time order lifecycle status"
         },
         "statusNotes": { "type": "string", "description": "Status note or tracking update" },
         "itemsJson": { "type": "string", "description": "Serialized list of ordered items" },
-        "userId": { "type": "string", "description": "Authenticated user UID or guest token" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when order was placed" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+        "updatedAt": { "type": "integer", "description": "Epoch millis of last update" }
       },
-      "required": ["id", "customerName", "customerPhone", "deliveryAddress", "deliveryType", "totalAmount", "status", "itemsJson"]
+      "required": ["id", "userId", "customerName", "customerPhone", "deliveryAddress", "deliveryType", "totalAmount", "status", "itemsJson"]
     },
     "RepairBooking": {
       "title": "RepairBooking",
@@ -53,62 +166,55 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "Repair Booking ID, e.g. REP-51829" },
+        "userId": { "type": "string", "description": "Authenticated customer UID" },
         "brandName": { "type": "string", "description": "Device brand name" },
         "modelName": { "type": "string", "description": "Device model name" },
         "complaintsJson": { "type": "string", "description": "Serialized array of selected issues" },
         "description": { "type": "string", "description": "Detailed symptom description" },
-        "photoUrl": { "type": "string", "description": "Optional photo URL" },
+        "photoUri": { "type": "string", "description": "Optional photo URI" },
         "pickupAddress": { "type": "string", "description": "Doorstep pickup address in Edappal" },
         "customerName": { "type": "string", "description": "Customer full name" },
         "phoneNumber": { "type": "string", "description": "Customer contact phone" },
         "whatsappNumber": { "type": "string", "description": "Customer WhatsApp number" },
         "preferredDate": { "type": "string", "description": "Scheduled pickup date" },
         "preferredTimeSlot": { "type": "string", "description": "Scheduled time slot" },
+        "quotedPrice": { "type": "number", "description": "Admin repair price quote in INR" },
+        "estimatedDate": { "type": "string", "description": "Estimated completion date" },
         "status": {
           "type": "string",
-          "enum": [
-            "Booking Received",
-            "Pickup Scheduled",
-            "Device Received",
-            "Repairing",
-            "Repair Completed",
-            "Out for Delivery",
-            "Delivered"
-          ],
+          "enum": ["Booked", "Received", "Diagnosing", "Repairing", "Ready", "Delivered"],
           "description": "Real-time repair lifecycle status"
         },
         "adminNotes": { "type": "string", "description": "Technician or admin note" },
-        "userId": { "type": "string", "description": "Customer UID or session ID" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when booked" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+        "createdAt": { "type": "integer", "description": "Epoch millis created" },
+        "updatedAt": { "type": "integer", "description": "Epoch millis updated" }
       },
-      "required": ["id", "brandName", "modelName", "complaintsJson", "pickupAddress", "customerName", "phoneNumber", "status"]
+      "required": ["id", "userId", "brandName", "modelName", "complaintsJson", "pickupAddress", "customerName", "phoneNumber", "status"]
     },
     "UserProfile": {
       "title": "UserProfile",
       "description": "Synchronized customer profile across mobile app and companion website",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Unique customer userId (Firebase UID or phone account ID)" },
+        "userId": { "type": "string", "description": "Unique customer userId (Firebase UID)" },
         "name": { "type": "string", "description": "Customer full name" },
         "email": { "type": "string", "description": "Customer email address" },
         "phone": { "type": "string", "description": "Normalized mobile number" },
         "whatsapp": { "type": "string", "description": "WhatsApp contact number" },
         "address": { "type": "string", "description": "Default delivery / pickup address" },
-        "isPhoneVerified": { "type": "boolean", "description": "Whether phone OTP verification succeeded" },
         "isGoogleSignedIn": { "type": "boolean", "description": "Whether linked to Google Sign-In" },
-        "updatedAt": { "type": "number", "description": "Epoch millis of last profile sync" }
+        "updatedAt": { "type": "integer", "description": "Epoch millis of last profile sync" }
       },
       "required": ["userId", "name", "phone"]
     },
     "AppSetting": {
       "title": "AppSetting",
-      "description": "Global store setting such as One Hour Delivery toggle",
+      "description": "Global store setting such as One Hour Delivery toggle, installation config, and store details",
       "type": "object",
       "properties": {
         "key": { "type": "string", "description": "Setting key identifier" },
         "value": { "type": "string", "description": "Setting string value" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp of update" }
+        "updatedAt": { "type": "integer", "description": "Epoch millis updated" }
       },
       "required": ["key", "value"]
     },
@@ -119,7 +225,7 @@
       "properties": {
         "id": { "type": "string", "description": "Unique review ID" },
         "referenceId": { "type": "string", "description": "Completed Order ID or Repair Booking ID" },
-        "reviewType": { "type": "string", "enum": ["PRODUCT", "SERVICE"], "description": "PRODUCT (public when approved) or SERVICE (strictly private to admin)" },
+        "reviewType": { "type": "string", "enum": ["PRODUCT", "SERVICE"], "description": "PRODUCT or SERVICE" },
         "targetTitle": { "type": "string", "description": "Product name(s) or device model reviewed" },
         "customerName": { "type": "string", "description": "Customer display name" },
         "rating": { "type": "integer", "description": "Star rating from 1 to 5" },
@@ -128,16 +234,54 @@
         "isApproved": { "type": "boolean", "description": "Admin approval flag for public PRODUCT reviews (always false for SERVICE)" },
         "adminReply": { "type": "string", "description": "Optional reply from iCASE admin" },
         "userId": { "type": "string", "description": "Customer userId" },
-        "createdAt": { "type": "number", "description": "Epoch millis created" },
-        "updatedAt": { "type": "number", "description": "Epoch millis updated" }
+        "productId": { "type": "string", "description": "Optional target product ID" },
+        "createdAt": { "type": "integer", "description": "Epoch millis created" },
+        "updatedAt": { "type": "integer", "description": "Epoch millis updated" }
       },
       "required": ["id", "referenceId", "reviewType", "targetTitle", "customerName", "rating", "comment", "isVerified", "isApproved"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Audit log of admin and staff actions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Log ID" },
+        "action": { "type": "string", "description": "Action label" },
+        "actor": { "type": "string", "description": "Admin or Staff" },
+        "detail": { "type": "string", "description": "Action summary" },
+        "createdAt": { "type": "integer", "description": "Epoch millis created" }
+      },
+      "required": ["id", "action", "actor"]
     }
   },
   "firestore": {
     "/products/{productId}": {
       "schema": { "$ref": "Product" },
       "description": "Store products catalog"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "Category" },
+      "description": "Shop categories managed in Admin Portal"
+    },
+    "/phone_brands/{brandId}": {
+      "schema": { "$ref": "PhoneBrand" },
+      "description": "Supported smartphone brands"
+    },
+    "/phone_models/{modelId}": {
+      "schema": { "$ref": "PhoneModel" },
+      "description": "Supported smartphone models"
+    },
+    "/model_requests/{reqId}": {
+      "schema": { "$ref": "PhoneModelRequest" },
+      "description": "Customer phone model requests"
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "HomeBanner" },
+      "description": "Home carousel promotional banners"
+    },
+    "/coupons/{code}": {
+      "schema": { "$ref": "Coupon" },
+      "description": "Coupon codes validated individually per document"
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "Order" },
@@ -158,6 +302,10 @@
     "/settings/{settingKey}": {
       "schema": { "$ref": "AppSetting" },
       "description": "Global application configuration settings"
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "AdminLog" },
+      "description": "Admin and staff audit logs"
     }
   }
 }

@@ -3,15 +3,25 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdminActivityLog
 import com.example.data.AppDatabase
 import com.example.data.AppRepository
+import com.example.data.CategoryConfig
+import com.example.data.CouponConfig
+import com.example.data.CouponValidationResult
+import com.example.data.HomeBannerConfig
 import com.example.data.OrderEntity
+import com.example.data.PhoneBrandConfig
+import com.example.data.PhoneModelConfig
+import com.example.data.PhoneModelRequest
 import com.example.data.PouchAdminItem
 import com.example.data.ProductEntity
 import com.example.data.RepairBookingEntity
 import com.example.data.ReviewEntity
 import com.example.data.ReviewVerificationResult
 import com.example.data.ScreenGuardAdminConfig
+import com.example.data.StoreExtendedSettings
+import com.example.data.StoreLogicHelper
 import com.example.data.TrackingResult
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Job
@@ -26,6 +36,7 @@ import kotlinx.coroutines.launch
 sealed class Screen {
     object Home : Screen()
     object Shop : Screen()
+    data class CategoryProducts(val category: String) : Screen()
     data class ScreenGuards(
         val initialSection: String = "",
         val initialGlassType: String = ""
@@ -82,8 +93,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateToShopCategory(category: String) {
-        selectedCategory.value = category
-        navigateTo(Screen.Shop)
+        if (category.equals("All", ignoreCase = true)) {
+            selectedCategory.value = "All"
+            navigateTo(Screen.Shop)
+        } else {
+            navigateTo(Screen.CategoryProducts(category))
+        }
     }
 
     // User's Selected Phone Model ("Select your phone" & "Fits your phone")
@@ -98,6 +113,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun skipPhoneSelection() {
         repository.skipPhoneSelection()
     }
+
+    fun submitPhoneModelRequest(brand: String, modelName: String) {
+        viewModelScope.launch {
+            repository.submitPhoneModelRequest(brand, modelName)
+        }
+    }
+
+    // Unified Categories, Phones, Banners, Coupons, Logs & Extended Settings
+    val categories: StateFlow<List<CategoryConfig>> = repository.categories
+    val phoneBrands: StateFlow<List<PhoneBrandConfig>> = repository.phoneBrands
+    val phoneModels: StateFlow<List<PhoneModelConfig>> = repository.phoneModels
+    val phoneRequests: StateFlow<List<PhoneModelRequest>> = repository.phoneRequests
+    val homeBanners: StateFlow<List<HomeBannerConfig>> = repository.homeBanners
+    val adminCoupons: StateFlow<List<CouponConfig>> = repository.adminCoupons
+    val adminLogs: StateFlow<List<AdminActivityLog>> = repository.adminLogs
+    val isStaffMode: StateFlow<Boolean> = repository.isStaffMode
+    val latestAdminAlert: StateFlow<AppRepository.AdminLiveAlert?> = repository.latestAdminAlert
+    val unreadAdminOrdersCount: StateFlow<Int> = repository.unreadAdminOrdersCount
+    val unreadAdminRepairsCount: StateFlow<Int> = repository.unreadAdminRepairsCount
+
+    val extendedSettings: StateFlow<StoreExtendedSettings> = repository.extendedSettings.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        StoreExtendedSettings()
+    )
 
     // Products & Categories
     val allProducts = repository.allProducts.stateIn(
@@ -299,6 +339,70 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         repository.clearCart()
     }
 
+    // Coupon validation & state for Cart & Checkout
+    val couponCodeInput = MutableStateFlow("")
+    val appliedCoupon = MutableStateFlow<CouponConfig?>(null)
+    val appliedCouponDiscount = MutableStateFlow(0.0)
+    val couponErrorMessage = MutableStateFlow<String?>(null)
+    val isValidatingCoupon = MutableStateFlow(false)
+
+    fun applyCouponCode(rawCode: String, subtotal: Double) {
+        val cleaned = rawCode.trim().uppercase()
+        couponCodeInput.value = cleaned
+        if (cleaned.isBlank()) {
+            couponErrorMessage.value = "Enter a coupon code"
+            return
+        }
+        isValidatingCoupon.value = true
+        couponErrorMessage.value = null
+        viewModelScope.launch {
+            try {
+                when (val result = repository.validateCouponSingleDoc(cleaned, subtotal)) {
+                    is CouponValidationResult.Valid -> {
+                        appliedCoupon.value = result.coupon
+                        appliedCouponDiscount.value = result.discountAmount
+                        couponErrorMessage.value = null
+                    }
+                    is CouponValidationResult.Invalid -> {
+                        appliedCoupon.value = null
+                        appliedCouponDiscount.value = 0.0
+                        couponErrorMessage.value = result.message
+                    }
+                    CouponValidationResult.Empty -> {
+                        appliedCoupon.value = null
+                        appliedCouponDiscount.value = 0.0
+                        couponErrorMessage.value = "Enter a coupon code"
+                    }
+                }
+            } finally {
+                isValidatingCoupon.value = false
+            }
+        }
+    }
+
+    fun recalculateAppliedCoupon(subtotal: Double) {
+        val current = appliedCoupon.value ?: return
+        when (val result = StoreLogicHelper.validateCoupon(current, subtotal)) {
+            is CouponValidationResult.Valid -> {
+                appliedCouponDiscount.value = result.discountAmount
+                couponErrorMessage.value = null
+            }
+            is CouponValidationResult.Invalid -> {
+                appliedCoupon.value = null
+                appliedCouponDiscount.value = 0.0
+                couponErrorMessage.value = result.message
+            }
+            CouponValidationResult.Empty -> Unit
+        }
+    }
+
+    fun removeCoupon() {
+        appliedCoupon.value = null
+        appliedCouponDiscount.value = 0.0
+        couponErrorMessage.value = null
+        couponCodeInput.value = ""
+    }
+
     // Checkout
     var isPlacingOrder = MutableStateFlow(false)
     var lastPlacedOrder = MutableStateFlow<OrderEntity?>(null)
@@ -310,6 +414,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         deliveryAddress: String,
         deliveryType: String,
         deliveryFee: Double,
+        phoneModel: String = com.example.data.SelectedPhone(selectedPhoneBrand.value, selectedPhoneModel.value).displayName,
+        installationOption: String = "",
+        installCharge: Double = 0.0,
+        installDay: String = "",
+        installTimeSlot: String = "",
+        couponCode: String = appliedCoupon.value?.code ?: "",
+        discountAmount: Double = appliedCouponDiscount.value,
+        paymentMethod: String = "Cash on Delivery",
         onSuccess: (OrderEntity) -> Unit
     ) {
         if (isPlacingOrder.value) return
@@ -317,13 +429,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val order = repository.placeOrder(
-                    customerName,
-                    customerPhone,
-                    whatsappNumber,
-                    deliveryAddress,
-                    deliveryType,
-                    deliveryFee
+                    customerName = customerName,
+                    customerPhone = customerPhone,
+                    whatsappNumber = whatsappNumber,
+                    deliveryAddress = deliveryAddress,
+                    deliveryType = deliveryType,
+                    deliveryFee = deliveryFee,
+                    phoneModel = phoneModel,
+                    installationOption = installationOption,
+                    installCharge = installCharge,
+                    installDay = installDay,
+                    installTimeSlot = installTimeSlot,
+                    couponCode = couponCode,
+                    discountAmount = discountAmount,
+                    paymentMethod = paymentMethod
                 )
+                removeCoupon()
                 lastPlacedOrder.value = order
                 onSuccess(order)
             } finally {
@@ -535,6 +656,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var adminInactivityJob: Job? = null
+
+    fun recordAdminActivity() {
+        if (!isAdminLoggedIn.value) return
+        adminInactivityJob?.cancel()
+        adminInactivityJob = viewModelScope.launch {
+            delay(15 * 60 * 1000L) // Auto-logout after 15 minutes of inactivity
+            if (isAdminLoggedIn.value) {
+                adminLogout()
+            }
+        }
+    }
+
     fun submitAdminPassword(onSuccess: () -> Unit) {
         checkLockoutStatus()
         if (lockoutRemainingSeconds.value > 0) {
@@ -551,6 +685,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 adminAuthSuccess.value = null
                 adminForgotStep.value = "LOGIN"
                 navigateTo(Screen.AdminDashboard)
+                recordAdminActivity()
                 onSuccess()
             } else {
                 checkLockoutStatus()
@@ -576,6 +711,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun adminLogout() {
+        adminInactivityJob?.cancel()
+        adminInactivityJob = null
         repository.adminLogout()
         navigateToHome()
     }
@@ -633,33 +770,136 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     fun updateOrderStatus(orderId: String, status: String, notes: String) {
+        recordAdminActivity()
         viewModelScope.launch {
             repository.updateOrderStatus(orderId, status, notes)
         }
     }
 
+    fun cancelOrderWithReason(orderId: String, reason: String) {
+        recordAdminActivity()
+        viewModelScope.launch {
+            repository.cancelOrderWithReason(orderId, reason)
+        }
+    }
+
     fun deleteOrder(orderId: String) {
+        recordAdminActivity()
         viewModelScope.launch {
             repository.deleteOrder(orderId)
         }
     }
 
     fun updateRepairStatus(repairId: String, status: String, notes: String) {
+        recordAdminActivity()
         viewModelScope.launch {
             repository.updateRepairStatus(repairId, status, notes)
         }
     }
 
+    fun updateRepairDetails(
+        repairId: String,
+        status: String,
+        notes: String,
+        quotedPrice: Double,
+        estimatedDate: String
+    ) {
+        recordAdminActivity()
+        viewModelScope.launch {
+            repository.updateRepairDetails(repairId, status, notes, quotedPrice, estimatedDate)
+        }
+    }
+
     fun rescheduleRepair(repairId: String, newDate: String, newSlot: String, notes: String) {
+        recordAdminActivity()
         viewModelScope.launch {
             repository.rescheduleRepair(repairId, newDate, newSlot, notes)
         }
     }
 
     fun deleteRepair(repairId: String) {
+        recordAdminActivity()
         viewModelScope.launch {
             repository.deleteRepair(repairId)
         }
+    }
+
+    // Admin Categories, Phones, Banners, Coupons, Settings, Alerts
+    fun clearUnreadAdminOrders() = repository.clearUnreadAdminOrders()
+    fun clearUnreadAdminRepairs() = repository.clearUnreadAdminRepairs()
+    fun dismissLatestAdminAlert() = repository.dismissLatestAdminAlert()
+
+    fun saveCategory(cat: CategoryConfig) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.saveCategory(cat) }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.deleteCategory(categoryId) }
+    }
+
+    fun savePhoneBrand(brand: PhoneBrandConfig) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.savePhoneBrand(brand) }
+    }
+
+    fun deletePhoneBrand(brandId: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.deletePhoneBrand(brandId) }
+    }
+
+    fun savePhoneModel(model: PhoneModelConfig) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.savePhoneModel(model) }
+    }
+
+    fun bulkAddPhoneModels(brand: String, rawLines: String, onDone: (Int) -> Unit = {}) {
+        recordAdminActivity()
+        viewModelScope.launch {
+            val count = repository.bulkAddPhoneModels(brand, rawLines)
+            onDone(count)
+        }
+    }
+
+    fun deletePhoneModel(modelId: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.deletePhoneModel(modelId) }
+    }
+
+    fun approveModelRequest(req: PhoneModelRequest, finalBrand: String, finalModelName: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.approveModelRequest(req, finalBrand, finalModelName) }
+    }
+
+    fun dismissModelRequest(requestId: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.dismissModelRequest(requestId) }
+    }
+
+    fun saveBanner(banner: HomeBannerConfig) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.saveBanner(banner) }
+    }
+
+    fun deleteBanner(bannerId: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.deleteBanner(bannerId) }
+    }
+
+    fun saveCoupon(coupon: CouponConfig) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.saveCoupon(coupon) }
+    }
+
+    fun deleteCoupon(code: String) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.deleteCoupon(code) }
+    }
+
+    fun saveExtendedSettings(settings: StoreExtendedSettings) {
+        recordAdminActivity()
+        viewModelScope.launch { repository.saveExtendedSettings(settings) }
     }
 
     fun addProduct(product: ProductEntity) {

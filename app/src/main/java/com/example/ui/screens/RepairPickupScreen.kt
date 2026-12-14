@@ -117,6 +117,12 @@ fun RepairPickupScreen(
     val storePhone by viewModel.storePhone.collectAsState()
     val storeEmail by viewModel.storeEmail.collectAsState()
     val isBookingRepair by viewModel.isBookingRepair.collectAsState()
+    val myRepairs by viewModel.myRepairs.collectAsState()
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
+    val activeRepair = remember(myRepairs) {
+        myRepairs.firstOrNull { com.example.data.StoreLogicHelper.isRepairActive(it.status) }
+    }
 
     var brandName by remember(selectedPhoneBrand) { mutableStateOf(selectedPhoneBrand) }
     var modelName by remember(selectedPhoneModel) { mutableStateOf(selectedPhoneModel) }
@@ -412,6 +418,19 @@ fun RepairPickupScreen(
             }
         }
 
+        // Active Repair Status Card for logged-in user (Booked -> Received -> Diagnosing -> Repairing -> Ready -> Delivered)
+        if (activeRepair != null) {
+            item {
+                ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                    ActiveRepairStatusBannerCard(
+                        repair = activeRepair,
+                        onTrackClick = { onTrackRepair(activeRepair.id) },
+                        modifier = Modifier.padding(horizontal = spec.horizontalPadding, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
         // Section 1: Searchable Device Selector + Manual Model Entry
         item {
             ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
@@ -437,6 +456,11 @@ fun RepairPickupScreen(
                         SearchableDeviceSelector(
                             selectedBrand = brandName,
                             selectedModel = modelName,
+                            phoneBrands = phoneBrands,
+                            phoneModels = phoneModels,
+                            onSubmitModelRequest = { reqBrand, reqModel ->
+                                viewModel.submitPhoneModelRequest(reqBrand, reqModel)
+                            },
                             onDeviceSelected = { brand, model ->
                                 brandName = brand
                                 modelName = model
@@ -1449,3 +1473,126 @@ private fun RepairSummaryLine(
         )
     }
 }
+
+@Composable
+private fun ActiveRepairStatusBannerCard(
+    repair: RepairBookingEntity,
+    onTrackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalResponsiveSpec.current
+    val stages = com.example.data.StoreLogicHelper.allRepairStatuses
+    val activeIdx = com.example.data.StoreLogicHelper.normalizeRepairStageIndex(repair.status)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("active_repair_status_card"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7ED)),
+        border = BorderStroke(1.2.dp, com.example.ui.theme.iCaseOrange.copy(alpha = 0.45f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Active Repair • #${repair.id}",
+                        fontSize = spec.sp(11.5f),
+                        fontWeight = FontWeight.Bold,
+                        color = com.example.ui.theme.iCaseOrangeDark
+                    )
+                    Text(
+                        text = "${repair.brandName} ${repair.modelName}".trim(),
+                        fontSize = spec.sp(15),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = iCaseNavy
+                    )
+                }
+                Surface(
+                    color = com.example.ui.theme.iCaseOrange,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.smoothPressClickable { onTrackClick() }
+                ) {
+                    Text(
+                        text = repair.status,
+                        fontSize = spec.sp(11),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // 6-step progress indicator: Booked, Received, Diagnosing, Repairing, Ready, Delivered
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                stages.forEachIndexed { idx, label ->
+                    val completed = idx <= activeIdx
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (completed) com.example.ui.theme.iCaseOrange else Color(0xFFE2E8F0)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (completed) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = label,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "${idx + 1}",
+                                    fontSize = spec.sp(9),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            fontSize = spec.sp(8.5f),
+                            fontWeight = if (completed) FontWeight.Bold else FontWeight.Medium,
+                            color = if (completed) iCaseNavy else Color(0xFF64748B),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            if (repair.quotedPrice > 0.0 || repair.estimatedDate.isNotBlank() || repair.adminNotes.isNotBlank()) {
+                val metaParts = buildList {
+                    if (repair.quotedPrice > 0.0) add("Estimate: ₹${repair.quotedPrice.toInt()}")
+                    if (repair.estimatedDate.isNotBlank()) add("ETA: ${repair.estimatedDate}")
+                    if (repair.adminNotes.isNotBlank()) add(repair.adminNotes)
+                }.joinToString(" • ")
+                Text(
+                    text = metaParts,
+                    fontSize = spec.sp(11.5f),
+                    color = Color(0xFF475569),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+

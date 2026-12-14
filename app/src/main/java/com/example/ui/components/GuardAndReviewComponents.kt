@@ -2820,6 +2820,7 @@ fun InstallationOptionCard(
 
 @Composable
 fun GuardSampleVideoCard(
+    videoUrl: String = ScreenGuardCatalog.SAMPLE_GUARD_VIDEO_URL,
     modifier: Modifier = Modifier
 ) {
     val spec = LocalResponsiveSpec.current
@@ -2884,12 +2885,13 @@ fun GuardSampleVideoCard(
     }
 
     if (showVideoModal) {
-        SampleVideoPreviewModal(onDismiss = { showVideoModal = false })
+        SampleVideoPreviewModal(videoUrl = videoUrl, onDismiss = { showVideoModal = false })
     }
 }
 
 @Composable
 fun SampleVideoPreviewModal(
+    videoUrl: String = ScreenGuardCatalog.SAMPLE_GUARD_VIDEO_URL,
     onDismiss: () -> Unit
 ) {
     val spec = LocalResponsiveSpec.current
@@ -2954,7 +2956,7 @@ fun SampleVideoPreviewModal(
                         factory = { ctx ->
                             VideoView(ctx).apply {
                                 videoViewRef = this
-                                setVideoURI(Uri.parse(ScreenGuardCatalog.SAMPLE_GUARD_VIDEO_URL))
+                                setVideoURI(Uri.parse(videoUrl))
                                 setOnPreparedListener { mp ->
                                     mp.isLooping = true
                                     isBuffering = false

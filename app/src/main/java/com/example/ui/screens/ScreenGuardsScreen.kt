@@ -103,6 +103,7 @@ fun ScreenGuardsScreen(
 ) {
     val spec = LocalResponsiveSpec.current
     val screenGuardConfig by viewModel.screenGuardConfig.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val totalCartCount = cartItems.sumOf { it.quantity }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -112,7 +113,11 @@ fun ScreenGuardsScreen(
         derivedStateOf { listState.firstVisibleItemIndex.coerceIn(0, 2) }
     }
 
-    var installationOption by remember { mutableStateOf("Shop Installation") }
+    val installationOption = remember(extendedSettings) {
+        if (extendedSettings.shopInstallEnabled) "Shop Installation"
+        else if (extendedSettings.homeInstallEnabled) "Home Installation"
+        else "Delivery / Pickup"
+    }
     var selectedGlassTriple by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var selectedGlassDevice by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -277,37 +282,6 @@ fun ScreenGuardsScreen(
                                 }
                             }
                         }
-                        Surface(
-                            color = iCaseLightBlue,
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, iCaseBlue.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .heightIn(min = 38.dp)
-                                .smoothPressClickable(pressedScale = 0.96f) {
-                                    scope.launch { listState.animateScrollToItem(3) }
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = iCaseBlue,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Install Mode",
-                                    fontSize = spec.sp(12),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = iCaseBlue,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
                     }
                     HorizontalDivider(color = BorderLight, thickness = 1.dp)
                 }
@@ -421,23 +395,64 @@ fun ScreenGuardsScreen(
                     }
                 }
 
-                // 4. Installation Preference Toggle
+                // 4. Compact 1-line Installation Note (authoritative selector lives in Checkout)
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                        InstallationOptionCard(
-                            selectedOption = installationOption,
-                            onSelectOption = { installationOption = it },
-                            modifier = Modifier.padding(horizontal = spec.horizontalPadding)
-                        )
+                        val installSummaryNote = remember(extendedSettings) {
+                            when {
+                                extendedSettings.shopInstallEnabled && extendedSettings.shopInstallCharge <= 0.0 ->
+                                    "Free shop installation available — pick installation mode at checkout"
+                                extendedSettings.homeInstallEnabled && extendedSettings.homeInstallCharge > 0.0 ->
+                                    "Shop or Home installation (₹${extendedSettings.homeInstallCharge.toInt()}) selectable at checkout"
+                                else ->
+                                    "Installation & pickup options selectable at checkout"
+                            }
+                        }
+                        Surface(
+                            color = Color.White,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, BorderLight),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spec.horizontalPadding)
+                                .testTag("installation_note_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = iCaseBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = installSummaryNote,
+                                    fontSize = spec.sp(12),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iCaseNavy,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
 
-                // 5. Bottom Video Banner
-                item {
-                    ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                        GuardSampleVideoCard(
-                            modifier = Modifier.padding(horizontal = spec.horizontalPadding)
-                        )
+                // 5. Bottom Video Banner (hidden unless Admin configures demoVideoUrl in Settings)
+                if (extendedSettings.demoVideoUrl.isNotBlank()) {
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                            GuardSampleVideoCard(
+                                videoUrl = extendedSettings.demoVideoUrl,
+                                modifier = Modifier.padding(horizontal = spec.horizontalPadding)
+                            )
+                        }
                     }
                 }
 

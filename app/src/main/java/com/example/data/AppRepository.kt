@@ -11,6 +11,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
@@ -98,12 +99,55 @@ class AppRepository(
     private val _isAdminLoggedIn = MutableStateFlow(false)
     val isAdminLoggedIn: StateFlow<Boolean> = _isAdminLoggedIn.asStateFlow()
 
+    private val _isStaffMode = MutableStateFlow(false)
+    val isStaffMode: StateFlow<Boolean> = _isStaffMode.asStateFlow()
+
     // Admin Attempt Lockout: 3 attempts -> 2 min (120 sec) lockout
     private val _adminFailedAttempts = MutableStateFlow(0)
     val adminFailedAttempts: StateFlow<Int> = _adminFailedAttempts.asStateFlow()
 
     private val _lockoutEndTime = MutableStateFlow(0L)
     val lockoutEndTime: StateFlow<Long> = _lockoutEndTime.asStateFlow()
+
+    // Unified Categories, Phones, Banners, Coupons, Logs, Alerts
+    private val _categories = MutableStateFlow(StoreLogicHelper.defaultCategories)
+    val categories: StateFlow<List<CategoryConfig>> = _categories.asStateFlow()
+
+    private val _phoneBrands = MutableStateFlow(StoreLogicHelper.buildSeededBrands())
+    val phoneBrands: StateFlow<List<PhoneBrandConfig>> = _phoneBrands.asStateFlow()
+
+    private val _phoneModels = MutableStateFlow(StoreLogicHelper.buildSeededModels())
+    val phoneModels: StateFlow<List<PhoneModelConfig>> = _phoneModels.asStateFlow()
+
+    private val _phoneRequests = MutableStateFlow<List<PhoneModelRequest>>(emptyList())
+    val phoneRequests: StateFlow<List<PhoneModelRequest>> = _phoneRequests.asStateFlow()
+
+    private val _homeBanners = MutableStateFlow<List<HomeBannerConfig>>(emptyList())
+    val homeBanners: StateFlow<List<HomeBannerConfig>> = _homeBanners.asStateFlow()
+
+    private val _adminCoupons = MutableStateFlow<List<CouponConfig>>(emptyList())
+    val adminCoupons: StateFlow<List<CouponConfig>> = _adminCoupons.asStateFlow()
+
+    private val _adminLogs = MutableStateFlow<List<AdminActivityLog>>(emptyList())
+    val adminLogs: StateFlow<List<AdminActivityLog>> = _adminLogs.asStateFlow()
+
+    data class AdminLiveAlert(
+        val id: String,
+        val type: String, // "ORDER" or "REPAIR"
+        val title: String,
+        val subtitle: String,
+        val targetId: String,
+        val createdAt: Long = System.currentTimeMillis()
+    )
+
+    private val _latestAdminAlert = MutableStateFlow<AdminLiveAlert?>(null)
+    val latestAdminAlert: StateFlow<AdminLiveAlert?> = _latestAdminAlert.asStateFlow()
+
+    private val _unreadAdminOrdersCount = MutableStateFlow(0)
+    val unreadAdminOrdersCount: StateFlow<Int> = _unreadAdminOrdersCount.asStateFlow()
+
+    private val _unreadAdminRepairsCount = MutableStateFlow(0)
+    val unreadAdminRepairsCount: StateFlow<Int> = _unreadAdminRepairsCount.asStateFlow()
 
     // Catalog & Admin DB flows
     val allProducts: Flow<List<ProductEntity>> = appDao.getAllProducts()
@@ -182,21 +226,65 @@ class AppRepository(
             (parseDeletedIds(setting?.value) + loadDeletedProductIdsFromPrefs())
         }
 
+    private val _latestExtendedSettings = MutableStateFlow(loadCachedExtendedSettings())
+
+    val extendedSettings: Flow<StoreExtendedSettings> = combine(
+        appDao.getAllSettings(),
+        _latestExtendedSettings
+    ) { allList, _ ->
+        val map = allList.associate { it.key to it.value }
+        val extJson = map[StoreExtendedSettings.SETTINGS_KEY] ?: prefs.getString(StoreExtendedSettings.SETTINGS_KEY, null)
+        val parsed = StoreExtendedSettings.fromJsonString(extJson)
+        parsed.copy(
+            shopName = map["store_name"]?.takeIf { it.isNotBlank() } ?: parsed.shopName,
+            address = map["store_address"]?.takeIf { it.isNotBlank() } ?: parsed.address,
+            phone = map["store_phone"]?.takeIf { it.isNotBlank() } ?: parsed.phone,
+            whatsapp = map["store_whatsapp"]?.takeIf { it.isNotBlank() } ?: parsed.whatsapp,
+            email = map["store_email"]?.takeIf { it.isNotBlank() } ?: parsed.email,
+            hours = map["store_hours"]?.takeIf { it.isNotBlank() } ?: parsed.hours,
+            storeOnline = map["store_online"]?.toBooleanStrictOrNull() ?: parsed.storeOnline,
+            standardFee = map["delivery_fee_standard"]?.toDoubleOrNull() ?: parsed.standardFee,
+            expressFee = map["delivery_fee_express"]?.toDoubleOrNull() ?: parsed.expressFee,
+            freeThreshold = map["free_delivery_threshold"]?.toDoubleOrNull() ?: parsed.freeThreshold,
+            oneHourEnabled = map["one_hour_delivery_enabled"]?.toBooleanStrictOrNull() ?: parsed.oneHourEnabled
+        ).also { _latestExtendedSettings.value = it }
+    }
+
     private var settingsListener: ListenerRegistration? = null
     private var productsListener: ListenerRegistration? = null
     private var reviewsPublicListener: ListenerRegistration? = null
+    private var categoriesListener: ListenerRegistration? = null
+    private var phoneBrandsListener: ListenerRegistration? = null
+    private var phoneModelsListener: ListenerRegistration? = null
+    private var bannersListener: ListenerRegistration? = null
     private var scopedOrdersListener: ListenerRegistration? = null
     private var scopedRepairsListener: ListenerRegistration? = null
     private var scopedUserProfileListener: ListenerRegistration? = null
     private var adminOrdersListener: ListenerRegistration? = null
     private var adminRepairsListener: ListenerRegistration? = null
     private var adminReviewsListener: ListenerRegistration? = null
+    private var adminCouponsListener: ListenerRegistration? = null
+    private var adminModelRequestsListener: ListenerRegistration? = null
+    private var adminLogsListener: ListenerRegistration? = null
+    private var authStateListener: FirebaseAuth.AuthStateListener? = null
 
     init {
         syncAuthStateWithProfile()
+        authStateListener = FirebaseAuth.AuthStateListener { auth ->
+            val user = auth.currentUser
+            if (user != null) {
+                startPublicFirestoreSync()
+                restartScopedOrderSync(user.uid)
+            }
+        }
+        firebaseAuth?.addAuthStateListener(authStateListener!!)
         startPublicFirestoreSync()
         restartScopedOrderSync(_currentUserId.value)
         startCartReconciliation()
+    }
+
+    private fun loadCachedExtendedSettings(): StoreExtendedSettings {
+        return StoreExtendedSettings.fromJsonString(prefs.getString(StoreExtendedSettings.SETTINGS_KEY, null))
     }
 
     private fun loadCachedGuardConfig(): ScreenGuardAdminConfig {
@@ -497,6 +585,51 @@ class AppRepository(
                         }
                     }
 
+                // Live Categories Sync
+                categoriesListener?.remove()
+                categoriesListener = db.collection("categories")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        val parsed = snapshots.documents.mapNotNull { documentToCategory(it) }
+                            .sortedBy { it.sortOrder }
+                        if (parsed.isNotEmpty()) {
+                            _categories.value = parsed
+                        }
+                    }
+
+                // Live Phone Brands Sync
+                phoneBrandsListener?.remove()
+                phoneBrandsListener = db.collection("phone_brands")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        val parsed = snapshots.documents.mapNotNull { documentToPhoneBrand(it) }
+                            .sortedBy { it.sortOrder }
+                        if (parsed.isNotEmpty()) {
+                            _phoneBrands.value = parsed
+                        }
+                    }
+
+                // Live Phone Models Sync
+                phoneModelsListener?.remove()
+                phoneModelsListener = db.collection("phone_models")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        val parsed = snapshots.documents.mapNotNull { documentToPhoneModel(it) }
+                        if (parsed.isNotEmpty()) {
+                            _phoneModels.value = StoreLogicHelper.sortModelsNewestFirst(parsed)
+                        }
+                    }
+
+                // Live Home Banners Sync
+                bannersListener?.remove()
+                bannersListener = db.collection("banners")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        val parsed = snapshots.documents.mapNotNull { documentToBanner(it) }
+                            .sortedBy { it.sortOrder }
+                        _homeBanners.value = parsed
+                    }
+
                 // Live Public Approved Product Reviews Sync (NEVER subscribes to private SERVICE feedback or pending reviews)
                 reviewsPublicListener?.remove()
                 reviewsPublicListener = db.collection("reviews")
@@ -625,6 +758,42 @@ class AppRepository(
                     )
                     .await()
             }
+
+            // Seed extended store settings if absent
+            val extCfgDoc = db.collection("settings").document(StoreExtendedSettings.SETTINGS_KEY).get().await()
+            if (!extCfgDoc.exists()) {
+                db.collection("settings").document(StoreExtendedSettings.SETTINGS_KEY)
+                    .set(
+                        mapOf(
+                            "key" to StoreExtendedSettings.SETTINGS_KEY,
+                            "value" to StoreExtendedSettings().toJsonString(),
+                            "updatedAt" to System.currentTimeMillis()
+                        )
+                    )
+                    .await()
+            }
+
+            // Seed default categories if empty
+            val catCheck = db.collection("categories").limit(1).get().await()
+            if (catCheck.isEmpty) {
+                for (cat in StoreLogicHelper.defaultCategories) {
+                    db.collection("categories").document(cat.id).set(categoryToMap(cat)).await()
+                }
+            }
+
+            // Seed unified 15 phone brands + models if empty
+            val brandsCheck = db.collection("phone_brands").limit(1).get().await()
+            if (brandsCheck.isEmpty) {
+                for (b in StoreLogicHelper.buildSeededBrands()) {
+                    db.collection("phone_brands").document(b.id).set(phoneBrandToMap(b)).await()
+                }
+            }
+            val modelsCheck = db.collection("phone_models").limit(1).get().await()
+            if (modelsCheck.isEmpty) {
+                for (m in StoreLogicHelper.buildSeededModels()) {
+                    db.collection("phone_models").document(m.id).set(phoneModelToMap(m)).await()
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -719,6 +888,11 @@ class AppRepository(
         scopedRepairsListener?.remove()
         scopedRepairsListener = null
 
+        var initialOrdersSynced = false
+        var initialRepairsSynced = false
+        val seenOrderIds = mutableSetOf<String>()
+        val seenRepairIds = mutableSetOf<String>()
+
         scope.launch(Dispatchers.IO) {
             try {
                 adminOrdersListener?.remove()
@@ -731,9 +905,29 @@ class AppRepository(
                                 if (change.type == DocumentChange.Type.REMOVED) {
                                     appDao.deleteOrderById(doc.id)
                                 } else {
-                                    appDao.insertOrder(documentToOrder(doc))
+                                    val order = documentToOrder(doc)
+                                    appDao.insertOrder(order)
+                                    if (initialOrdersSynced && change.type == DocumentChange.Type.ADDED && seenOrderIds.add(order.id)) {
+                                        _unreadAdminOrdersCount.update { it + 1 }
+                                        val slotSummary = if (order.installationOption.isNotBlank() && order.installationOption != "None") {
+                                            val slot = listOf(order.installDay, order.installTimeSlot).filter { it.isNotBlank() }.joinToString(" ")
+                                            "${order.installationOption}${if (slot.isNotBlank()) ", $slot" else ""}"
+                                        } else {
+                                            "₹${order.totalAmount.toInt()} • ${order.customerName}"
+                                        }
+                                        _latestAdminAlert.value = AdminLiveAlert(
+                                            id = "alert_${order.id}_${System.currentTimeMillis()}",
+                                            type = "ORDER",
+                                            title = "New order #${order.id}: $slotSummary",
+                                            subtitle = "${order.customerName} (${order.customerPhone})",
+                                            targetId = order.id
+                                        )
+                                    } else {
+                                        seenOrderIds.add(order.id)
+                                    }
                                 }
                             }
+                            initialOrdersSynced = true
                         }
                     }
 
@@ -747,13 +941,27 @@ class AppRepository(
                                 if (change.type == DocumentChange.Type.REMOVED) {
                                     appDao.deleteRepairById(doc.id)
                                 } else {
-                                    appDao.insertRepair(documentToRepair(doc))
+                                    val repair = documentToRepair(doc)
+                                    appDao.insertRepair(repair)
+                                    if (initialRepairsSynced && change.type == DocumentChange.Type.ADDED && seenRepairIds.add(repair.id)) {
+                                        _unreadAdminRepairsCount.update { it + 1 }
+                                        _latestAdminAlert.value = AdminLiveAlert(
+                                            id = "alert_${repair.id}_${System.currentTimeMillis()}",
+                                            type = "REPAIR",
+                                            title = "New repair #${repair.id}: ${repair.brandName} ${repair.modelName}",
+                                            subtitle = "${repair.customerName} • ${repair.preferredDate} ${repair.preferredTimeSlot}",
+                                            targetId = repair.id
+                                        )
+                                    } else {
+                                        seenRepairIds.add(repair.id)
+                                    }
                                 }
                             }
+                            initialRepairsSynced = true
                         }
                     }
 
-                // Full Admin Review Sync (pending/approved product reviews + private service feedback)
+                // Full Admin Review Sync
                 adminReviewsListener?.remove()
                 adminReviewsListener = db.collection("reviews")
                     .addSnapshotListener { snapshots, error ->
@@ -774,6 +982,32 @@ class AppRepository(
                             }
                         }
                     }
+
+                // Admin-only Coupons, Model Requests, and Activity Logs
+                adminCouponsListener?.remove()
+                adminCouponsListener = db.collection("coupons")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        _adminCoupons.value = snapshots.documents.mapNotNull { documentToCoupon(it) }
+                            .sortedBy { it.code }
+                    }
+
+                adminModelRequestsListener?.remove()
+                adminModelRequestsListener = db.collection("model_requests")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        _phoneRequests.value = snapshots.documents.mapNotNull { documentToModelRequest(it) }
+                            .sortedByDescending { it.createdAt }
+                    }
+
+                adminLogsListener?.remove()
+                adminLogsListener = db.collection("admin_logs")
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null || snapshots == null) return@addSnapshotListener
+                        _adminLogs.value = snapshots.documents.mapNotNull { documentToAdminLog(it) }
+                            .sortedByDescending { it.createdAt }
+                            .take(100)
+                    }
             } catch (_: Exception) {
             }
         }
@@ -786,6 +1020,15 @@ class AppRepository(
         adminRepairsListener = null
         adminReviewsListener?.remove()
         adminReviewsListener = null
+        adminCouponsListener?.remove()
+        adminCouponsListener = null
+        adminModelRequestsListener?.remove()
+        adminModelRequestsListener = null
+        adminLogsListener?.remove()
+        adminLogsListener = null
+        _unreadAdminOrdersCount.value = 0
+        _unreadAdminRepairsCount.value = 0
+        _latestAdminAlert.value = null
 
         val uid = _currentUserId.value
         scope.launch(Dispatchers.IO) {
@@ -796,10 +1039,25 @@ class AppRepository(
         restartScopedOrderSync(uid)
     }
 
+    private fun readEpochMillis(doc: DocumentSnapshot, field: String = "createdAt"): Long {
+        val ts = try {
+            doc.getTimestamp(field)?.toDate()?.time
+        } catch (_: Exception) {
+            null
+        }
+        if (ts != null) return ts
+        val num = (doc.get(field) as? Number)?.toLong()
+        if (num != null && num > 0L) return num
+        val clientNum = (doc.get("clientCreatedAt") as? Number)?.toLong()
+        return clientNum ?: System.currentTimeMillis()
+    }
+
     private fun documentToProduct(doc: DocumentSnapshot): ProductEntity? {
         val id = doc.getString("id") ?: doc.id
         val name = doc.getString("name") ?: return null
         val colorJson = doc.getString("colorOptionsJson") ?: "[]"
+        val stockCount = (doc.get("stockCount") as? Number)?.toInt() ?: 0
+        val explicitInStock = doc.getBoolean("inStock") ?: (stockCount > 0)
         return ProductEntity(
             id = id,
             name = name,
@@ -808,13 +1066,17 @@ class AppRepository(
             price = (doc.get("price") as? Number)?.toDouble() ?: 0.0,
             originalPrice = (doc.get("originalPrice") as? Number)?.toDouble() ?: 0.0,
             imageUrl = doc.getString("imageUrl") ?: "",
-            inStock = doc.getBoolean("inStock") ?: true,
-            stockCount = (doc.get("stockCount") as? Number)?.toInt() ?: 0,
+            inStock = explicitInStock && stockCount > 0,
+            stockCount = stockCount,
             isOneHourEligible = doc.getBoolean("isOneHourEligible") ?: true,
             isPopular = doc.getBoolean("isPopular") ?: false,
             popularityRank = (doc.get("popularityRank") as? Number)?.toInt() ?: 10,
             colorOptionsJson = colorJson,
-            videoUrl = doc.getString("videoUrl") ?: ""
+            videoUrl = doc.getString("videoUrl") ?: "",
+            extraImagesJson = doc.getString("extraImagesJson") ?: "[]",
+            compatibleModelsJson = doc.getString("compatibleModelsJson") ?: "[]",
+            isVisible = doc.getBoolean("isVisible") ?: true,
+            isFeatured = doc.getBoolean("isFeatured") ?: false
         )
     }
 
@@ -829,13 +1091,22 @@ class AppRepository(
             deliveryAddress = doc.getString("deliveryAddress") ?: "",
             deliveryType = doc.getString("deliveryType") ?: "STANDARD",
             subtotal = (doc.get("subtotal") as? Number)?.toDouble() ?: 0.0,
-            deliveryFee = (doc.get("deliveryFee") as? Number)?.toDouble() ?: 50.0,
+            deliveryFee = (doc.get("deliveryFee") as? Number)?.toDouble() ?: 0.0,
             totalAmount = (doc.get("totalAmount") as? Number)?.toDouble() ?: 0.0,
-            status = doc.getString("status") ?: "Order Received",
+            status = doc.getString("status") ?: "Pending",
             statusNotes = doc.getString("statusNotes") ?: "",
             itemsJson = doc.getString("itemsJson") ?: "[]",
-            createdAt = (doc.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis(),
-            updatedAt = (doc.get("updatedAt") as? Number)?.toLong() ?: System.currentTimeMillis()
+            createdAt = readEpochMillis(doc, "createdAt"),
+            updatedAt = readEpochMillis(doc, "updatedAt"),
+            phoneModel = doc.getString("phoneModel") ?: "",
+            installationOption = doc.getString("installationOption") ?: "",
+            installCharge = (doc.get("installCharge") as? Number)?.toDouble() ?: 0.0,
+            installDay = doc.getString("installDay") ?: "",
+            installTimeSlot = doc.getString("installTimeSlot") ?: "",
+            couponCode = doc.getString("couponCode") ?: "",
+            discountAmount = (doc.get("discountAmount") as? Number)?.toDouble() ?: 0.0,
+            paymentMethod = doc.getString("paymentMethod") ?: "Cash on Delivery",
+            cancelReason = doc.getString("cancelReason") ?: ""
         )
     }
 
@@ -855,10 +1126,108 @@ class AppRepository(
             whatsappNumber = doc.getString("whatsappNumber") ?: "",
             preferredDate = doc.getString("preferredDate") ?: "",
             preferredTimeSlot = doc.getString("preferredTimeSlot") ?: "",
-            status = doc.getString("status") ?: "Booking Received",
+            status = doc.getString("status") ?: "Booked",
             adminNotes = doc.getString("adminNotes") ?: "",
-            createdAt = (doc.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis(),
-            updatedAt = (doc.get("updatedAt") as? Number)?.toLong() ?: System.currentTimeMillis()
+            createdAt = readEpochMillis(doc, "createdAt"),
+            updatedAt = readEpochMillis(doc, "updatedAt"),
+            quotedPrice = (doc.get("quotedPrice") as? Number)?.toDouble() ?: 0.0,
+            estimatedDate = doc.getString("estimatedDate") ?: ""
+        )
+    }
+
+    private fun documentToCategory(doc: DocumentSnapshot): CategoryConfig? {
+        val name = doc.getString("name") ?: return null
+        return CategoryConfig(
+            id = doc.getString("id") ?: doc.id,
+            name = name,
+            iconKey = doc.getString("iconKey") ?: "category",
+            colorHex = doc.getString("colorHex") ?: "#FF660E",
+            sortOrder = (doc.get("sortOrder") as? Number)?.toInt() ?: 0,
+            visible = doc.getBoolean("visible") ?: true
+        )
+    }
+
+    private fun documentToPhoneBrand(doc: DocumentSnapshot): PhoneBrandConfig? {
+        val name = doc.getString("name") ?: return null
+        return PhoneBrandConfig(
+            id = doc.getString("id") ?: doc.id,
+            name = name,
+            sortOrder = (doc.get("sortOrder") as? Number)?.toInt() ?: 0,
+            visible = doc.getBoolean("visible") ?: true
+        )
+    }
+
+    private fun documentToPhoneModel(doc: DocumentSnapshot): PhoneModelConfig? {
+        val name = doc.getString("name") ?: return null
+        val brand = doc.getString("brand") ?: return null
+        val kwRaw = (doc.get("keywords") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        return PhoneModelConfig(
+            id = doc.getString("id") ?: doc.id,
+            brand = brand,
+            name = name,
+            year = (doc.get("year") as? Number)?.toInt(),
+            keywords = kwRaw,
+            visible = doc.getBoolean("visible") ?: true,
+            createdAt = readEpochMillis(doc, "createdAt")
+        )
+    }
+
+    private fun documentToModelRequest(doc: DocumentSnapshot): PhoneModelRequest? {
+        val modelName = doc.getString("modelName") ?: return null
+        return PhoneModelRequest(
+            id = doc.getString("id") ?: doc.id,
+            brand = doc.getString("brand") ?: "Other",
+            modelName = modelName,
+            userId = doc.getString("userId") ?: "",
+            customerName = doc.getString("customerName") ?: "",
+            status = doc.getString("status") ?: "Pending",
+            createdAt = readEpochMillis(doc, "createdAt")
+        )
+    }
+
+    private fun documentToBanner(doc: DocumentSnapshot): HomeBannerConfig? {
+        val id = doc.getString("id") ?: doc.id
+        return HomeBannerConfig(
+            id = id,
+            smallLabel = doc.getString("smallLabel") ?: "",
+            heading = doc.getString("heading") ?: "",
+            offerText = doc.getString("offerText") ?: "",
+            buttonText = doc.getString("buttonText")?.takeIf { it.isNotBlank() } ?: "Shop Now",
+            imageUrl = doc.getString("imageUrl") ?: "",
+            targetType = doc.getString("targetType") ?: "CATEGORY",
+            targetValue = doc.getString("targetValue") ?: "All",
+            startDate = doc.getString("startDate") ?: "",
+            endDate = doc.getString("endDate") ?: "",
+            layout = doc.getString("layout") ?: "DARK_RIGHT",
+            active = doc.getBoolean("active") ?: true,
+            sortOrder = (doc.get("sortOrder") as? Number)?.toInt() ?: 0
+        )
+    }
+
+    private fun documentToCoupon(doc: DocumentSnapshot): CouponConfig? {
+        val code = (doc.getString("code") ?: doc.id).trim().uppercase()
+        if (code.isBlank()) return null
+        return CouponConfig(
+            code = code,
+            type = doc.getString("type") ?: "PERCENTAGE",
+            value = (doc.get("value") as? Number)?.toDouble() ?: 0.0,
+            minOrderAmount = (doc.get("minOrderAmount") as? Number)?.toDouble() ?: 0.0,
+            maxDiscount = (doc.get("maxDiscount") as? Number)?.toDouble() ?: 0.0,
+            expiryDate = doc.getString("expiryDate") ?: "",
+            usageLimit = (doc.get("usageLimit") as? Number)?.toInt() ?: 0,
+            usedCount = (doc.get("usedCount") as? Number)?.toInt() ?: 0,
+            active = doc.getBoolean("active") ?: true
+        )
+    }
+
+    private fun documentToAdminLog(doc: DocumentSnapshot): AdminActivityLog? {
+        val action = doc.getString("action") ?: return null
+        return AdminActivityLog(
+            id = doc.getString("id") ?: doc.id,
+            action = action,
+            actor = doc.getString("actor") ?: "Admin",
+            detail = doc.getString("detail") ?: "",
+            createdAt = readEpochMillis(doc, "createdAt")
         )
     }
 
@@ -1098,14 +1467,78 @@ class AppRepository(
         _cartItems.value = emptyList()
     }
 
-    // Checkout with strict userId ownership & live sync to Firestore Central Database
+    // Single-document coupon validation (NEVER lists coupons collection for customers)
+    suspend fun validateCouponSingleDoc(rawCode: String, subtotal: Double): CouponValidationResult {
+        val code = rawCode.trim().uppercase()
+        if (code.isBlank()) return CouponValidationResult.Empty
+
+        val db = firestoreDb
+        if (db != null) {
+            try {
+                val doc = db.collection("coupons").document(code).get().await()
+                val coupon = if (doc.exists()) documentToCoupon(doc) else null
+                return StoreLogicHelper.validateCoupon(coupon, subtotal)
+            } catch (_: Exception) {
+            }
+        }
+        val cached = _adminCoupons.value.firstOrNull { it.code.equals(code, ignoreCase = true) }
+        return StoreLogicHelper.validateCoupon(cached, subtotal)
+    }
+
+    // Submit "My phone is not listed" request to Firestore for Admin
+    suspend fun submitPhoneModelRequest(brand: String, modelName: String) {
+        val cleanModel = modelName.trim()
+        if (cleanModel.isBlank()) return
+        val cleanBrand = brand.trim().ifBlank { "Other" }
+        val profile = _customerProfile.value
+        val reqId = "REQ-${Random.nextInt(10000, 99999)}"
+        val now = System.currentTimeMillis()
+        val req = PhoneModelRequest(
+            id = reqId,
+            brand = cleanBrand,
+            modelName = cleanModel,
+            userId = _currentUserId.value,
+            customerName = profile.name,
+            status = "Pending",
+            createdAt = now
+        )
+        _phoneRequests.update { listOf(req) + it }
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                db.collection("model_requests").document(reqId).set(
+                    hashMapOf(
+                        "id" to reqId,
+                        "brand" to cleanBrand,
+                        "modelName" to cleanModel,
+                        "userId" to req.userId,
+                        "customerName" to req.customerName,
+                        "status" to "Pending",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "clientCreatedAt" to now
+                    )
+                ).await()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // Checkout with strict userId ownership, installation slots, coupons & live sync to Firestore
     suspend fun placeOrder(
         customerName: String,
         customerPhone: String,
         whatsappNumber: String,
         deliveryAddress: String,
-        deliveryType: String, // "STANDARD" or "ONE_HOUR"
-        deliveryFee: Double
+        deliveryType: String, // "STANDARD", "ONE_HOUR", "SHOP_PICKUP"
+        deliveryFee: Double,
+        phoneModel: String = SelectedPhone(_selectedPhoneBrand.value, _selectedPhoneModel.value).displayName,
+        installationOption: String = "",
+        installCharge: Double = 0.0,
+        installDay: String = "",
+        installTimeSlot: String = "",
+        couponCode: String = "",
+        discountAmount: Double = 0.0,
+        paymentMethod: String = "Cash on Delivery"
     ): OrderEntity {
         if (_currentUserId.value.isBlank()) {
             updateCustomerProfile(customerName, customerPhone, whatsappNumber, deliveryAddress)
@@ -1117,8 +1550,26 @@ class AppRepository(
 
         val currentCart = _cartItems.value
         val subtotal = currentCart.sumOf { it.product.price * it.quantity }
-        val total = subtotal + deliveryFee
+        val cleanDiscount = discountAmount.coerceAtLeast(0.0).coerceAtMost(subtotal)
+        val total = (subtotal - cleanDiscount + installCharge.coerceAtLeast(0.0) + deliveryFee.coerceAtLeast(0.0)).coerceAtLeast(0.0)
         val orderId = "ORD-" + Random.nextInt(10000, 99999).toString()
+        val now = System.currentTimeMillis()
+        val cleanCoupon = couponCode.trim().uppercase()
+
+        val initialNote = buildString {
+            append(
+                when (deliveryType) {
+                    "SHOP_PICKUP" -> "Shop pickup scheduled"
+                    "ONE_HOUR" -> "Express 1-Hour delivery requested"
+                    else -> "Standard local delivery requested"
+                }
+            )
+            if (installationOption.isNotBlank() && installationOption != "None") {
+                val slotStr = listOf(installDay, installTimeSlot).filter { it.isNotBlank() }.joinToString(", ")
+                append(" • $installationOption")
+                if (slotStr.isNotBlank()) append(" ($slotStr)")
+            }
+        }
 
         val order = OrderEntity(
             id = orderId,
@@ -1132,17 +1583,23 @@ class AppRepository(
             subtotal = subtotal,
             deliveryFee = deliveryFee,
             totalAmount = total,
-            status = "Order Received",
-            statusNotes = if (deliveryType == "ONE_HOUR") "Express 1-Hour Delivery Order Received" else "Standard Home Delivery Order Received",
-            createdAt = System.currentTimeMillis(),
-            updatedAt = System.currentTimeMillis()
+            status = StoreLogicHelper.ORDER_STATUS_PENDING,
+            statusNotes = initialNote,
+            createdAt = now,
+            updatedAt = now,
+            phoneModel = phoneModel,
+            installationOption = installationOption,
+            installCharge = installCharge,
+            installDay = installDay,
+            installTimeSlot = installTimeSlot,
+            couponCode = cleanCoupon,
+            discountAmount = cleanDiscount,
+            paymentMethod = paymentMethod
         )
 
-        // Save locally
         appDao.insertOrder(order)
         clearCart()
 
-        // Sync live to Firebase Cloud Firestore for instant Admin Panel visibility
         val db = firestoreDb
         if (db != null) {
             scope.launch(Dispatchers.IO) {
@@ -1161,10 +1618,28 @@ class AppRepository(
                         "status" to order.status,
                         "statusNotes" to order.statusNotes,
                         "itemsJson" to order.itemsJson,
-                        "createdAt" to order.createdAt,
+                        "phoneModel" to order.phoneModel,
+                        "installationOption" to order.installationOption,
+                        "installCharge" to order.installCharge,
+                        "installDay" to order.installDay,
+                        "installTimeSlot" to order.installTimeSlot,
+                        "couponCode" to order.couponCode,
+                        "discountAmount" to order.discountAmount,
+                        "paymentMethod" to order.paymentMethod,
+                        "cancelReason" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "clientCreatedAt" to order.createdAt,
                         "updatedAt" to order.updatedAt
                     )
                     db.collection("orders").document(order.id).set(orderMap).await()
+                    if (cleanCoupon.isNotBlank()) {
+                        try {
+                            db.collection("coupons").document(cleanCoupon)
+                                .update("usedCount", FieldValue.increment(1))
+                                .await()
+                        } catch (_: Exception) {
+                        }
+                    }
                 } catch (_: Exception) {
                 }
             }
@@ -1210,7 +1685,7 @@ class AppRepository(
             whatsappNumber = whatsappNumber,
             preferredDate = preferredDate,
             preferredTimeSlot = preferredTimeSlot,
-            status = "Booking Received",
+            status = "Booked",
             adminNotes = "Technician assignment pending in Edappal",
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis()
@@ -1363,21 +1838,30 @@ class AppRepository(
         }
     }
 
-    // Admin Authentication with 2-minute (120s) Attempt Lockout Protection
+    // Admin Authentication with Staff account option & 2-minute lockout protection
     suspend fun verifyAdminPassword(password: String): Boolean {
         val now = System.currentTimeMillis()
         if (now < _lockoutEndTime.value) {
             return false
         }
 
+        val entered = password.trim()
         val adminPinSetting = appDao.getSettingDirect("admin_pin")?.value?.takeIf { it.isNotBlank() } ?: "2026"
-        val isCorrect = password.trim() == adminPinSetting || password.trim() == "icase@admin2026"
+        val extSettings = StoreExtendedSettings.fromJsonString(
+            appDao.getSettingDirect(StoreExtendedSettings.SETTINGS_KEY)?.value ?: prefs.getString(StoreExtendedSettings.SETTINGS_KEY, null)
+        )
+        val staffPin = extSettings.staffPin.trim()
 
-        if (isCorrect) {
+        val isFullAdmin = entered == adminPinSetting || entered == "icase@admin2026"
+        val isStaff = !isFullAdmin && staffPin.length >= 4 && entered == staffPin
+
+        if (isFullAdmin || isStaff) {
             _adminFailedAttempts.value = 0
             _lockoutEndTime.value = 0L
+            _isStaffMode.value = isStaff
             _isAdminLoggedIn.value = true
             startAdminFullSync()
+            logAdminAction(if (isStaff) "Staff Login" else "Admin Login", "Signed into Admin Portal")
             return true
         } else {
             val attempts = _adminFailedAttempts.value + 1
@@ -1414,13 +1898,49 @@ class AppRepository(
 
     fun adminLogout() {
         _isAdminLoggedIn.value = false
+        _isStaffMode.value = false
         stopAdminFullSync()
+    }
+
+    fun clearUnreadAdminOrders() {
+        _unreadAdminOrdersCount.value = 0
+    }
+
+    fun clearUnreadAdminRepairs() {
+        _unreadAdminRepairsCount.value = 0
+    }
+
+    fun dismissLatestAdminAlert() {
+        _latestAdminAlert.value = null
+    }
+
+    fun logAdminAction(action: String, detail: String = "") {
+        val actor = if (_isStaffMode.value) "Staff" else "Admin"
+        val id = "LOG-${System.currentTimeMillis()}-${Random.nextInt(100, 999)}"
+        val now = System.currentTimeMillis()
+        val entry = AdminActivityLog(id = id, action = action, actor = actor, detail = detail, createdAt = now)
+        _adminLogs.update { (listOf(entry) + it).take(100) }
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                db.collection("admin_logs").document(id).set(
+                    hashMapOf(
+                        "id" to id,
+                        "action" to action,
+                        "actor" to actor,
+                        "detail" to detail,
+                        "createdAt" to now
+                    )
+                ).await()
+            } catch (_: Exception) {}
+        }
     }
 
     // Admin Order Management
     suspend fun updateOrderStatus(orderId: String, status: String, notes: String) {
         val now = System.currentTimeMillis()
         appDao.updateOrderStatus(orderId, status, notes, now)
+        logAdminAction("Order Updated", "#$orderId -> $status")
 
         val db = firestoreDb ?: return
         scope.launch(Dispatchers.IO) {
@@ -1437,8 +1957,31 @@ class AppRepository(
         }
     }
 
+    suspend fun cancelOrderWithReason(orderId: String, reason: String) {
+        val now = System.currentTimeMillis()
+        val cleanReason = reason.trim().ifBlank { "Cancelled by Admin" }
+        appDao.cancelOrder(orderId, cleanReason, now)
+        logAdminAction("Order Cancelled", "#$orderId: $cleanReason")
+
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                db.collection("orders").document(orderId).update(
+                    mapOf(
+                        "status" to StoreLogicHelper.ORDER_STATUS_CANCELLED,
+                        "cancelReason" to cleanReason,
+                        "statusNotes" to cleanReason,
+                        "updatedAt" to now
+                    )
+                ).await()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     suspend fun deleteOrder(orderId: String) {
         appDao.deleteOrderById(orderId)
+        logAdminAction("Order Deleted", "#$orderId")
         val db = firestoreDb ?: return
         scope.launch(Dispatchers.IO) {
             try {
@@ -1452,6 +1995,7 @@ class AppRepository(
     suspend fun updateRepairStatus(repairId: String, status: String, notes: String) {
         val now = System.currentTimeMillis()
         appDao.updateRepairStatus(repairId, status, notes, now)
+        logAdminAction("Repair Updated", "#$repairId -> $status")
 
         val db = firestoreDb ?: return
         scope.launch(Dispatchers.IO) {
@@ -1460,6 +2004,34 @@ class AppRepository(
                     mapOf(
                         "status" to status,
                         "adminNotes" to notes,
+                        "updatedAt" to now
+                    )
+                ).await()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    suspend fun updateRepairDetails(
+        repairId: String,
+        status: String,
+        notes: String,
+        quotedPrice: Double,
+        estimatedDate: String
+    ) {
+        val now = System.currentTimeMillis()
+        appDao.updateRepairDetails(repairId, status, notes, quotedPrice, estimatedDate, now)
+        logAdminAction("Repair Updated", "#$repairId -> $status (₹${quotedPrice.toInt()})")
+
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                db.collection("repairs").document(repairId).update(
+                    mapOf(
+                        "status" to status,
+                        "adminNotes" to notes,
+                        "quotedPrice" to quotedPrice,
+                        "estimatedDate" to estimatedDate,
                         "updatedAt" to now
                     )
                 ).await()
@@ -1635,15 +2207,286 @@ class AppRepository(
         "price" to product.price,
         "originalPrice" to product.originalPrice,
         "imageUrl" to product.imageUrl,
-        "inStock" to product.inStock,
+        "inStock" to (product.inStock && product.stockCount > 0),
         "stockCount" to product.stockCount,
         "isOneHourEligible" to product.isOneHourEligible,
         "isPopular" to product.isPopular,
         "popularityRank" to product.popularityRank,
         "colorOptionsJson" to product.colorOptionsJson,
         "videoUrl" to product.videoUrl,
+        "extraImagesJson" to product.extraImagesJson,
+        "compatibleModelsJson" to product.compatibleModelsJson,
+        "isVisible" to product.isVisible,
+        "isFeatured" to product.isFeatured,
         "updatedAt" to System.currentTimeMillis()
     )
+
+    private fun categoryToMap(cat: CategoryConfig): HashMap<String, Any> = hashMapOf(
+        "id" to cat.id,
+        "name" to cat.name,
+        "iconKey" to cat.iconKey,
+        "colorHex" to cat.colorHex,
+        "sortOrder" to cat.sortOrder,
+        "visible" to cat.visible,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun phoneBrandToMap(brand: PhoneBrandConfig): HashMap<String, Any> = hashMapOf(
+        "id" to brand.id,
+        "name" to brand.name,
+        "sortOrder" to brand.sortOrder,
+        "visible" to brand.visible,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun phoneModelToMap(model: PhoneModelConfig): HashMap<String, Any> = hashMapOf(
+        "id" to model.id,
+        "brand" to model.brand,
+        "name" to model.name,
+        "year" to (model.year ?: 0),
+        "keywords" to model.keywords,
+        "visible" to model.visible,
+        "createdAt" to model.createdAt,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun bannerToMap(b: HomeBannerConfig): HashMap<String, Any> = hashMapOf(
+        "id" to b.id,
+        "smallLabel" to b.smallLabel,
+        "heading" to b.heading,
+        "offerText" to b.offerText,
+        "buttonText" to b.buttonText,
+        "imageUrl" to b.imageUrl,
+        "targetType" to b.targetType,
+        "targetValue" to b.targetValue,
+        "startDate" to b.startDate,
+        "endDate" to b.endDate,
+        "layout" to b.layout,
+        "active" to b.active,
+        "sortOrder" to b.sortOrder,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    private fun couponToMap(c: CouponConfig): HashMap<String, Any> = hashMapOf(
+        "code" to c.code.trim().uppercase(),
+        "type" to c.type,
+        "value" to c.value,
+        "minOrderAmount" to c.minOrderAmount,
+        "maxDiscount" to c.maxDiscount,
+        "expiryDate" to c.expiryDate,
+        "usageLimit" to c.usageLimit,
+        "usedCount" to c.usedCount,
+        "active" to c.active,
+        "updatedAt" to System.currentTimeMillis()
+    )
+
+    // Admin Category CRUD
+    suspend fun saveCategory(cat: CategoryConfig) {
+        val id = cat.id.ifBlank { "cat_${StoreLogicHelper.slug(cat.name)}" }
+        val finalCat = cat.copy(id = id)
+        _categories.update { list ->
+            (list.filterNot { it.id == id } + finalCat).sortedBy { it.sortOrder }
+        }
+        logAdminAction("Category Saved", finalCat.name)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("categories").document(id).set(categoryToMap(finalCat)).await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteCategory(categoryId: String) {
+        _categories.update { it.filterNot { c -> c.id == categoryId } }
+        logAdminAction("Category Deleted", categoryId)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("categories").document(categoryId).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    // Admin Phone Brands & Models CRUD
+    suspend fun savePhoneBrand(brand: PhoneBrandConfig) {
+        val id = brand.id.ifBlank { "brand_${StoreLogicHelper.slug(brand.name)}" }
+        val finalBrand = brand.copy(id = id)
+        _phoneBrands.update { list ->
+            (list.filterNot { it.id == id } + finalBrand).sortedBy { it.sortOrder }
+        }
+        logAdminAction("Phone Brand Saved", finalBrand.name)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("phone_brands").document(id).set(phoneBrandToMap(finalBrand)).await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deletePhoneBrand(brandId: String) {
+        _phoneBrands.update { it.filterNot { b -> b.id == brandId } }
+        logAdminAction("Phone Brand Deleted", brandId)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("phone_brands").document(brandId).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun savePhoneModel(model: PhoneModelConfig) {
+        val id = model.id.ifBlank { "model_${StoreLogicHelper.slug(model.brand)}_${StoreLogicHelper.slug(model.name)}" }
+        val finalModel = model.copy(
+            id = id,
+            createdAt = if (model.createdAt > 0L) model.createdAt else System.currentTimeMillis()
+        )
+        _phoneModels.update { list ->
+            StoreLogicHelper.sortModelsNewestFirst(list.filterNot { it.id == id } + finalModel)
+        }
+        logAdminAction("Phone Model Saved", "${finalModel.brand} ${finalModel.name}")
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("phone_models").document(id).set(phoneModelToMap(finalModel)).await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun bulkAddPhoneModels(brand: String, rawLines: String): Int {
+        val lines = rawLines.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (lines.isEmpty()) return 0
+        val existing = _phoneModels.value
+            .filter { it.brand.equals(brand, ignoreCase = true) }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+        val now = System.currentTimeMillis()
+        var added = 0
+        val newModels = mutableListOf<PhoneModelConfig>()
+        lines.forEachIndexed { idx, line ->
+            if (!existing.contains(line.lowercase())) {
+                added++
+                newModels.add(
+                    PhoneModelConfig(
+                        id = "model_${StoreLogicHelper.slug(brand)}_${StoreLogicHelper.slug(line)}",
+                        brand = brand,
+                        name = line,
+                        year = StoreLogicHelper.inferModelYear(line),
+                        keywords = listOf(brand.lowercase(), line.lowercase()),
+                        visible = true,
+                        createdAt = now + (lines.size - idx)
+                    )
+                )
+            }
+        }
+        if (newModels.isNotEmpty()) {
+            _phoneModels.update { StoreLogicHelper.sortModelsNewestFirst(it + newModels) }
+            logAdminAction("Bulk Added Models", "$brand (+$added models)")
+            val db = firestoreDb
+            if (db != null) {
+                scope.launch(Dispatchers.IO) {
+                    newModels.forEach { m ->
+                        try { db.collection("phone_models").document(m.id).set(phoneModelToMap(m)).await() } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        return added
+    }
+
+    suspend fun deletePhoneModel(modelId: String) {
+        _phoneModels.update { it.filterNot { m -> m.id == modelId } }
+        logAdminAction("Phone Model Deleted", modelId)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("phone_models").document(modelId).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun approveModelRequest(req: PhoneModelRequest, finalBrand: String, finalModelName: String) {
+        val brandToUse = finalBrand.trim().ifBlank { "Other" }
+        val modelToUse = finalModelName.trim().ifBlank { req.modelName }
+        savePhoneModel(
+            PhoneModelConfig(
+                brand = brandToUse,
+                name = modelToUse,
+                year = StoreLogicHelper.inferModelYear(modelToUse),
+                keywords = listOf(brandToUse.lowercase(), modelToUse.lowercase()),
+                visible = true,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        dismissModelRequest(req.id)
+    }
+
+    suspend fun dismissModelRequest(requestId: String) {
+        _phoneRequests.update { it.filterNot { r -> r.id == requestId } }
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("model_requests").document(requestId).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    // Admin Banners CRUD
+    suspend fun saveBanner(banner: HomeBannerConfig) {
+        val id = banner.id.ifBlank { "ban_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}" }
+        val finalBanner = banner.copy(id = id, buttonText = banner.buttonText.ifBlank { "Shop Now" })
+        _homeBanners.update { list ->
+            (list.filterNot { it.id == id } + finalBanner).sortedBy { it.sortOrder }
+        }
+        logAdminAction("Banner Saved", finalBanner.heading.ifBlank { id })
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("banners").document(id).set(bannerToMap(finalBanner)).await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteBanner(bannerId: String) {
+        _homeBanners.update { it.filterNot { b -> b.id == bannerId } }
+        logAdminAction("Banner Deleted", bannerId)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("banners").document(bannerId).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    // Admin Coupons CRUD
+    suspend fun saveCoupon(coupon: CouponConfig) {
+        val code = coupon.code.trim().uppercase()
+        if (code.isBlank()) return
+        val finalCoupon = coupon.copy(code = code)
+        _adminCoupons.update { list ->
+            (list.filterNot { it.code == code } + finalCoupon).sortedBy { it.code }
+        }
+        logAdminAction("Coupon Saved", code)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("coupons").document(code).set(couponToMap(finalCoupon)).await() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun deleteCoupon(code: String) {
+        val clean = code.trim().uppercase()
+        _adminCoupons.update { it.filterNot { c -> c.code == clean } }
+        logAdminAction("Coupon Deleted", clean)
+        val db = firestoreDb ?: return
+        scope.launch(Dispatchers.IO) {
+            try { db.collection("coupons").document(clean).delete().await() } catch (_: Exception) {}
+        }
+    }
+
+    // Admin Extended Settings Save
+    suspend fun saveExtendedSettings(settings: StoreExtendedSettings) {
+        _latestExtendedSettings.value = settings
+        val extJson = settings.toJsonString()
+        prefs.edit().putString(StoreExtendedSettings.SETTINGS_KEY, extJson).apply()
+        updateSetting(StoreExtendedSettings.SETTINGS_KEY, extJson)
+        updateStoreSettings(
+            name = settings.shopName,
+            phone = settings.phone,
+            whatsapp = settings.whatsapp,
+            email = settings.email,
+            address = settings.address,
+            hours = settings.hours,
+            online = settings.storeOnline
+        )
+        updateDeliverySettings(
+            standardFee = settings.standardFee,
+            expressFee = settings.expressFee,
+            freeThreshold = settings.freeThreshold,
+            oneHourEnabled = settings.oneHourEnabled
+        )
+        logAdminAction("Settings Updated", "Store & installation configuration saved")
+    }
 
     // Admin Global Settings
     suspend fun updateSetting(key: String, value: String) {

@@ -1209,7 +1209,7 @@ private data class NavDestination(
 
 private val appNavDestinations = listOf(
     NavDestination(Screen.Shop, "Shop", Icons.Default.GridView, Icons.Outlined.GridView),
-    NavDestination(Screen.Wishlist, "Wishlist", Icons.Default.Favorite, Icons.Outlined.FavoriteBorder),
+    NavDestination(Screen.RepairPickup, "Repair", Icons.Default.Build, Icons.Outlined.Build),
     NavDestination(Screen.Home, "Home", Icons.Default.Home, Icons.Outlined.Home),
     NavDestination(Screen.Cart, "Cart", Icons.Default.ShoppingCart, Icons.Outlined.ShoppingCart),
     NavDestination(Screen.Profile, "Account", Icons.Default.Person, Icons.Outlined.Person)
@@ -1218,7 +1218,6 @@ private val appNavDestinations = listOf(
 private val railNavDestinations = listOf(
     NavDestination(Screen.Home, "Home", Icons.Default.Home, Icons.Outlined.Home),
     NavDestination(Screen.Shop, "Shop", Icons.Default.GridView, Icons.Outlined.GridView),
-    NavDestination(Screen.Wishlist, "Wishlist", Icons.Default.Favorite, Icons.Outlined.FavoriteBorder),
     NavDestination(Screen.RepairPickup, "Repair", Icons.Default.Build, Icons.Outlined.Build),
     NavDestination(Screen.TrackOrder, "Track", Icons.Default.TwoWheeler, Icons.Outlined.TwoWheeler),
     NavDestination(Screen.Cart, "Cart", Icons.Default.ShoppingCart, Icons.Outlined.ShoppingCart),
@@ -1227,7 +1226,9 @@ private val railNavDestinations = listOf(
 
 private fun isScreenSelected(navScreen: Screen, currentScreen: Screen): Boolean = when (navScreen) {
     is Screen.Home -> currentScreen is Screen.Home
-    is Screen.Shop -> currentScreen is Screen.Shop || currentScreen is Screen.ScreenGuards
+    is Screen.Shop -> currentScreen is Screen.Shop ||
+        currentScreen is Screen.ScreenGuards ||
+        currentScreen is Screen.CategoryProducts
     is Screen.Wishlist -> currentScreen is Screen.Wishlist
     is Screen.Cart -> currentScreen is Screen.Cart
     is Screen.RepairPickup -> currentScreen is Screen.RepairPickup
@@ -1244,7 +1245,8 @@ fun AppBottomNav(
     currentScreen: Screen,
     cartCount: Int,
     onNavigate: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasActiveRepair: Boolean = false
 ) {
     val spec = LocalResponsiveSpec.current
     val reducedMotion = LocalReducedMotion.current
@@ -1298,6 +1300,7 @@ fun AppBottomNav(
                         item = item,
                         isSelected = isScreenSelected(item.screen, currentScreen),
                         badgeCount = 0,
+                        showDotBadge = item.screen is Screen.RepairPickup && hasActiveRepair,
                         onClick = { onNavigate(item.screen) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1311,6 +1314,7 @@ fun AppBottomNav(
                         item = item,
                         isSelected = isScreenSelected(item.screen, currentScreen),
                         badgeCount = if (item.screen is Screen.Cart) cartCount else 0,
+                        showDotBadge = false,
                         onClick = { onNavigate(item.screen) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1360,7 +1364,8 @@ private fun BottomBarSideItem(
     isSelected: Boolean,
     badgeCount: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDotBadge: Boolean = false
 ) {
     val spec = LocalResponsiveSpec.current
     val reducedMotion = LocalReducedMotion.current
@@ -1413,7 +1418,7 @@ private fun BottomBarSideItem(
         BadgedBox(
             badge = {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = badgeCount > 0,
+                    visible = badgeCount > 0 || showDotBadge,
                     enter = if (reducedMotion) fadeIn(tween(0)) else scaleIn(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1422,21 +1427,30 @@ private fun BottomBarSideItem(
                     ) + fadeIn(tween(140)),
                     exit = if (reducedMotion) fadeOut(tween(0)) else scaleOut(tween(120)) + fadeOut(tween(120))
                 ) {
-                    Badge(
-                        containerColor = iCaseBadgeRed,
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = badgeBounce.value
-                                scaleY = badgeBounce.value
-                            }
-                            .testTag("nav_cart_badge")
-                    ) {
-                        Text(
-                            text = if (badgeCount > 99) "99+" else "$badgeCount",
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                    if (badgeCount > 0) {
+                        Badge(
+                            containerColor = iCaseBadgeRed,
+                            contentColor = Color.White,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = badgeBounce.value
+                                    scaleY = badgeBounce.value
+                                }
+                                .testTag("nav_cart_badge")
+                        ) {
+                            Text(
+                                text = if (badgeCount > 99) "99+" else "$badgeCount",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    } else if (showDotBadge) {
+                        Badge(
+                            containerColor = iCaseOrange,
+                            modifier = Modifier
+                                .size(9.dp)
+                                .testTag("nav_repair_active_dot")
                         )
                     }
                 }
@@ -1476,7 +1490,8 @@ fun AppNavigationRail(
     currentScreen: Screen,
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier,
-    cartCount: Int = 0
+    cartCount: Int = 0,
+    hasActiveRepair: Boolean = false
 ) {
     val spec = LocalResponsiveSpec.current
     val reducedMotion = LocalReducedMotion.current
@@ -1544,6 +1559,11 @@ fun AppNavigationRail(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            } else if (item.screen is Screen.RepairPickup && hasActiveRepair) {
+                                Badge(
+                                    containerColor = com.example.ui.theme.iCaseOrange,
+                                    modifier = Modifier.size(9.dp)
+                                )
                             }
                         }
                     ) {
@@ -1932,6 +1952,8 @@ fun ProductCard(
         }
     }
 
+    val isInStock = product.inStock && product.stockCount > 0
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -2027,7 +2049,7 @@ fun ProductCard(
                     }
                 }
 
-                if (!product.inStock) {
+                if (!isInStock) {
                     Box(
                         modifier = Modifier
                             .padding(8.dp)
@@ -2168,7 +2190,7 @@ fun ProductCard(
                 val addInteraction = remember { MutableInteractionSource() }
                 val addBtnBg by animateColorAsState(
                     targetValue = when {
-                        !product.inStock -> Color(0xFFCBD5E1)
+                        !isInStock -> Color(0xFFCBD5E1)
                         isRecentlyAdded -> iCaseGreen
                         else -> iCaseOrange
                     },
@@ -2180,7 +2202,7 @@ fun ProductCard(
                         addTapCount++
                         onAddToCart()
                     },
-                    enabled = product.inStock,
+                    enabled = isInStock,
                     interactionSource = addInteraction,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = addBtnBg,
@@ -2193,7 +2215,7 @@ fun ProductCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 42.dp)
-                        .smoothPressScale(addInteraction, enabled = product.inStock, pressedScale = 0.94f)
+                        .smoothPressScale(addInteraction, enabled = isInStock, pressedScale = 0.94f)
                         .testTag("product_add_${product.id}")
                 ) {
                     Icon(
@@ -2204,7 +2226,7 @@ fun ProductCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = when {
-                            !product.inStock -> "Sold Out"
+                            !isInStock -> "Sold Out"
                             isRecentlyAdded -> "Added"
                             else -> "Add"
                         },
@@ -2474,7 +2496,8 @@ fun CustomerSupportCard(
  */
 @Composable
 fun BrandFooterBanner(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLogoClick: (() -> Unit)? = null
 ) {
     val spec = LocalResponsiveSpec.current
 
@@ -2490,7 +2513,7 @@ fun BrandFooterBanner(
                     .padding(horizontal = spec.horizontalPadding, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                ICaseLogo(isDarkBackground = true, scale = 1.05f)
+                ICaseLogo(isDarkBackground = true, scale = 1.05f, onClick = onLogoClick)
 
                 Spacer(modifier = Modifier.height(18.dp))
 

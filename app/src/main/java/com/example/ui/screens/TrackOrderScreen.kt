@@ -71,6 +71,7 @@ import com.example.data.OrderEntity
 import com.example.data.OrderItemJson
 import com.example.data.RepairBookingEntity
 import com.example.data.ReviewEligibilityHelper
+import com.example.data.StoreLogicHelper
 import com.example.data.TrackingResult
 import com.example.ui.AppViewModel
 import com.example.ui.components.VerifiedReviewDialog
@@ -599,12 +600,27 @@ fun Screen9ProductOrderCard(
     onWriteReview: (() -> Unit)? = null
 ) {
     val spec = LocalResponsiveSpec.current
-    val steps = listOf("Order Received", "Processing", "Out for Delivery", "Delivered")
-    val currentStepIndex = when (order.status) {
-        "Delivered", "Completed" -> 3
-        "Out for Delivery" -> 2
-        "Processing", "Packed" -> 1
-        else -> 0
+    val isCancelled = order.status.equals(StoreLogicHelper.ORDER_STATUS_CANCELLED, ignoreCase = true)
+    val hasInstallation = order.installationOption.isNotBlank() &&
+        !order.installationOption.equals("Delivery / Pickup", ignoreCase = true) &&
+        !order.installationOption.equals("None", ignoreCase = true)
+
+    val steps = if (hasInstallation) {
+        listOf("Pending", "Confirmed", "Technician assigned", "On the way", "Installed", "Delivered")
+    } else {
+        listOf("Pending", "Confirmed", "Technician assigned", "Out for delivery", "Delivered")
+    }
+    val rawStage = StoreLogicHelper.normalizeOrderStageIndex(order.status, hasInstallation)
+    val currentStepIndex = if (hasInstallation) {
+        rawStage.coerceIn(0, 5)
+    } else {
+        when (rawStage) {
+            4, 5 -> 4
+            3 -> 3
+            2 -> 2
+            1 -> 1
+            else -> 0
+        }
     }
 
     val dateFormat = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
@@ -639,7 +655,6 @@ fun Screen9ProductOrderCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -665,83 +680,119 @@ fun Screen9ProductOrderCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (order.status == "Delivered") Color(0xFFE8FDF2) else Color(0xFFFFF1F2))
+                            .background(
+                                when {
+                                    isCancelled -> Color(0xFFFEE2E2)
+                                    order.status.equals("Delivered", true) || order.status.equals("Installed", true) -> Color(0xFFE8FDF2)
+                                    else -> Color(0xFFFFF1F2)
+                                }
+                            )
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = order.status,
                             fontSize = spec.sp(12),
                             fontWeight = FontWeight.Bold,
-                            color = if (order.status == "Delivered") Color(0xFF10B981) else iCaseRed,
+                            color = when {
+                                isCancelled -> iCaseRed
+                                order.status.equals("Delivered", true) || order.status.equals("Installed", true) -> Color(0xFF10B981)
+                                else -> iCaseRed
+                            },
                             maxLines = 1,
                             softWrap = false
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                // Timeline
-                steps.forEachIndexed { index, stepName ->
-                    val isCompleted = index <= currentStepIndex
-                    val dotColor by animateColorAsState(
-                        targetValue = if (isCompleted) Color(0xFF10B981) else Color(0xFFE2E8F0),
-                        animationSpec = tween(260),
-                        label = "orderDotColor"
-                    )
-                    val lineColor by animateColorAsState(
-                        targetValue = if (index < currentStepIndex) Color(0xFF10B981) else Color(0xFFE2E8F0),
-                        animationSpec = tween(260),
-                        label = "orderLineColor"
-                    )
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isCompleted) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                if (isCancelled) {
+                    Surface(
+                        color = Color(0xFFFEE2E2),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, iCaseRed.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Order Cancelled",
+                                fontSize = spec.sp(14),
+                                fontWeight = FontWeight.Bold,
+                                color = iCaseRed
+                            )
+                            val reason = order.cancelReason.ifBlank { order.statusNotes }
+                            if (reason.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Reason: $reason",
+                                    fontSize = spec.sp(12.5f),
+                                    color = Color(0xFF991B1B)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    steps.forEachIndexed { index, stepName ->
+                        val isCompleted = index <= currentStepIndex
+                        val dotColor by animateColorAsState(
+                            targetValue = if (isCompleted) Color(0xFF10B981) else Color(0xFFE2E8F0),
+                            animationSpec = tween(260),
+                            label = "orderDotColor"
+                        )
+                        val lineColor by animateColorAsState(
+                            targetValue = if (index < currentStepIndex) Color(0xFF10B981) else Color(0xFFE2E8F0),
+                            animationSpec = tween(260),
+                            label = "orderLineColor"
+                        )
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isCompleted) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                if (index < steps.size - 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .height(34.dp)
+                                            .background(lineColor)
                                     )
                                 }
                             }
 
-                            if (index < steps.size - 1) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.5.dp)
-                                        .height(36.dp)
-                                        .background(lineColor)
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(bottom = if (index < steps.size - 1) 20.dp else 4.dp)
+                            ) {
+                                Text(
+                                    text = stepName,
+                                    fontSize = spec.sp(14),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCompleted) iCaseNavy else Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isCompleted) dateFormat.format(orderDate) else "Pending",
+                                    fontSize = spec.sp(12),
+                                    color = Color(0xFF64748B)
                                 )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(bottom = if (index < steps.size - 1) 22.dp else 4.dp)
-                        ) {
-                            Text(
-                                text = stepName,
-                                fontSize = spec.sp(14),
-                                fontWeight = FontWeight.Bold,
-                                color = if (isCompleted) iCaseNavy else Color.Gray
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (isCompleted) dateFormat.format(orderDate) else "Pending",
-                                fontSize = spec.sp(12),
-                                color = Color(0xFF64748B)
-                            )
                         }
                     }
                 }
@@ -754,22 +805,55 @@ fun Screen9ProductOrderCard(
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFF334155)
                 )
+                if (order.phoneModel.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Phone Model: ${order.phoneModel}",
+                        fontSize = spec.sp(12.5f),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iCaseNavy
+                    )
+                }
+                if (order.installationOption.isNotBlank()) {
+                    val slotInfo = listOf(order.installDay, order.installTimeSlot).filter { it.isNotBlank() }.joinToString(", ")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Installation: ${order.installationOption}${if (slotInfo.isNotBlank()) " ($slotInfo)" else ""}",
+                        fontSize = spec.sp(12.5f),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iCaseBlue
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
+                val deliveryLabel = when (order.deliveryType) {
+                    "ONE_HOUR" -> "⚡ Express 1-Hour"
+                    "SHOP_PICKUP" -> "Pickup from Shop"
+                    else -> "Home Delivery"
+                }
                 Text(
-                    text = "Total Amount: ₹${"%,.0f".format(order.totalAmount)} (${if (order.deliveryType == "ONE_HOUR") "⚡ Express 1-Hour" else "Standard Home Delivery"})",
+                    text = "Total Amount: ₹${"%,.0f".format(order.totalAmount)} ($deliveryLabel • ${order.paymentMethod})",
                     fontSize = spec.sp(13),
                     fontWeight = FontWeight.Bold,
                     color = iCaseRed
                 )
+                if (order.discountAmount > 0.0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Coupon ${order.couponCode}: -₹${"%,.0f".format(order.discountAmount)} saved",
+                        fontSize = spec.sp(12),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF10B981)
+                    )
+                }
                 if (order.deliveryAddress.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Delivery Address: ${order.deliveryAddress}",
+                        text = "Address / Pickup: ${order.deliveryAddress}",
                         fontSize = spec.sp(12),
                         color = Color(0xFF475569)
                     )
                 }
-                if (order.statusNotes.isNotBlank()) {
+                if (order.statusNotes.isNotBlank() && !isCancelled) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Update Note: ${order.statusNotes}",
@@ -854,16 +938,8 @@ fun Screen9RepairBookingCard(
     onWriteReview: (() -> Unit)? = null
 ) {
     val spec = LocalResponsiveSpec.current
-    val steps = listOf(
-        "Booking Received",
-        "Pickup Scheduled",
-        "Device Received",
-        "Repairing",
-        "Repair Completed",
-        "Out for Delivery",
-        "Delivered"
-    )
-    val currentIndex = steps.indexOf(repair.status).let { if (it >= 0) it else 0 }
+    val steps = StoreLogicHelper.allRepairStatuses
+    val currentIndex = StoreLogicHelper.normalizeRepairStageIndex(repair.status)
 
     Column(
         modifier = Modifier
@@ -996,6 +1072,24 @@ fun Screen9RepairBookingCard(
                     fontSize = spec.sp(12),
                     color = Color(0xFF475569)
                 )
+                if (repair.quotedPrice > 0.0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Quoted Price: ₹${"%,.0f".format(repair.quotedPrice)}",
+                        fontSize = spec.sp(12.5f),
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF10B981)
+                    )
+                }
+                if (repair.estimatedDate.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Estimated Ready: ${repair.estimatedDate}",
+                        fontSize = spec.sp(12.5f),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iCaseNavy
+                    )
+                }
                 if (repair.adminNotes.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

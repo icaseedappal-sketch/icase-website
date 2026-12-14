@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,6 +172,9 @@ fun ProductDetailScreen(
     val storeEmail by viewModel.storeEmail.collectAsState()
     val publicProductReviews by viewModel.publicProductReviews.collectAsState()
     val customerProfile by viewModel.customerProfile.collectAsState()
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
+    val isAvailable = liveProduct.inStock && liveProduct.stockCount > 0
     val productReviews = remember(publicProductReviews, liveProduct.id, liveProduct.name) {
         ReviewRatingHelper.matchingReviews(publicProductReviews, liveProduct.id, liveProduct.name)
     }
@@ -312,7 +317,7 @@ fun ProductDetailScreen(
                                 }
                                 StickyDarkAddToCartBar(
                                     quantity = quantity,
-                                    inStock = liveProduct.inStock,
+                                    inStock = isAvailable,
                                     onDecrease = { if (quantity > 1) quantity-- },
                                     onIncrease = { if (quantity < liveProduct.stockCount.coerceAtLeast(1)) quantity++ },
                                     onAddToCart = { handleAddToCart() },
@@ -430,7 +435,7 @@ fun ProductDetailScreen(
                     ) {
                         StickyDarkAddToCartBar(
                             quantity = quantity,
-                            inStock = liveProduct.inStock,
+                            inStock = isAvailable,
                             onDecrease = { if (quantity > 1) quantity-- },
                             onIncrease = { if (quantity < liveProduct.stockCount.coerceAtLeast(1)) quantity++ },
                             onAddToCart = { handleAddToCart() },
@@ -446,6 +451,9 @@ fun ProductDetailScreen(
         visible = showPhonePickerSheet,
         currentBrand = selectedPhoneBrand,
         currentModel = selectedPhoneModel,
+        phoneBrands = phoneBrands,
+        phoneModels = phoneModels,
+        onSubmitModelRequest = { brand, model -> viewModel.submitPhoneModelRequest(brand, model) },
         onDismiss = { showPhonePickerSheet = false },
         onPhoneSelected = { brand, model -> viewModel.selectUserPhone(brand, model) }
     )
@@ -615,6 +623,15 @@ private fun ProductShowcaseHeroArea(
     modifier: Modifier = Modifier
 ) {
     val spec = LocalResponsiveSpec.current
+    val scope = rememberCoroutineScope()
+    val isAvailable = liveProduct.inStock && liveProduct.stockCount > 0
+    val images = remember(liveProduct.imageUrl, liveProduct.extraImagesJson) {
+        DeviceCompatibilityHelper.parseProductImages(liveProduct).ifEmpty { listOf("") }
+    }
+    val pagerState = rememberPagerState(pageCount = { images.size })
+    val totalDots = if (images.size > 1) images.size else dotCount.coerceIn(3, 5)
+    val currentActiveDot = if (images.size > 1) pagerState.currentPage else activeDot
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -630,12 +647,19 @@ private fun ProductShowcaseHeroArea(
                 .interactive3dTilt(maxTiltX = 7f, maxTiltY = 10f, ambientMotion = false)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                PouchThumbImage(
-                    imageUrl = liveProduct.imageUrl,
-                    contentDescription = liveProduct.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("product_image_pager")
+                ) { pageIdx ->
+                    PouchThumbImage(
+                        imageUrl = images[pageIdx],
+                        contentDescription = "${liveProduct.name} photo ${pageIdx + 1}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 if (liveProduct.isOneHourEligible) {
                     Surface(
                         color = iCaseOrange,
@@ -665,14 +689,14 @@ private fun ProductShowcaseHeroArea(
                     }
                 }
                 Surface(
-                    color = if (liveProduct.inStock) iCaseGreen else Color(0xFF6B7280),
+                    color = if (isAvailable) iCaseGreen else Color(0xFF6B7280),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = if (liveProduct.inStock) "In Stock" else "Out of Stock",
+                        text = if (isAvailable) "In Stock" else "Out of Stock",
                         fontSize = spec.sp(10.5f),
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -684,20 +708,25 @@ private fun ProductShowcaseHeroArea(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Showcase indicator dots matching reference Screen 2
         Row(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(dotCount.coerceIn(3, 5)) { idx ->
-                val isCurrent = idx == activeDot
+            repeat(totalDots) { idx ->
+                val isCurrent = idx == currentActiveDot
                 Box(
                     modifier = Modifier
                         .width(if (isCurrent) 18.dp else 7.dp)
                         .height(7.dp)
                         .clip(CircleShape)
                         .background(if (isCurrent) iCaseCharcoal else Color(0xFFD1D5DB))
-                        .clickable { onDotSelected(idx) }
+                        .clickable {
+                            if (images.size > 1) {
+                                scope.launch { pagerState.animateScrollToPage(idx) }
+                            } else {
+                                onDotSelected(idx)
+                            }
+                        }
                 )
             }
         }
@@ -1145,7 +1174,7 @@ private fun ProductDetailSheetBody(
                         HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))
                         SpecificationRow(
                             "Availability",
-                            if (liveProduct.inStock) "In Stock (${liveProduct.stockCount} units)" else "Out of Stock",
+                            if (liveProduct.inStock && liveProduct.stockCount > 0) "In Stock (${liveProduct.stockCount} units)" else "Out of Stock",
                             spec
                         )
                         HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 8.dp))

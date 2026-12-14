@@ -139,6 +139,9 @@ fun ShopScreen(
 ) {
     val spec = LocalResponsiveSpec.current
     val allProducts by viewModel.allProducts.collectAsState()
+    val categoriesConfig by viewModel.categories.collectAsState()
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val wishlistIds by viewModel.wishlistIds.collectAsState()
     val selectedPhoneBrand by viewModel.selectedPhoneBrand.collectAsState()
@@ -164,19 +167,38 @@ fun ShopScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val categoryList = listOf(
-        CategoryItem("Cases", Icons.Default.PhoneAndroid, iCaseOrange, iCaseOrangeLight),
-        CategoryItem("Screen Protectors", Icons.Default.Shield, Color(0xFF047857), Color(0xFFD1FAE5)),
-        CategoryItem("Fast Chargers", Icons.Default.ElectricalServices, Color(0xFFB45309), Color(0xFFFEF3C7)),
-        CategoryItem("Audio", Icons.Default.Headphones, Color(0xFF6D28D9), Color(0xFFEDE9FE)),
-        CategoryItem("Cables", Icons.Default.Cable, Color(0xFF0369A1), Color(0xFFE0F2FE)),
-        CategoryItem("Power banks", Icons.Default.BatteryChargingFull, Color(0xFFEA580C), Color(0xFFFFEDD5)),
-        CategoryItem("Accessories", Icons.Default.Star, Color(0xFF475569), Color(0xFFF1F5F9))
-    )
+    val categoryList = remember(categoriesConfig) {
+        categoriesConfig
+            .filter { it.visible }
+            .sortedBy { it.sortOrder }
+            .map { cfg ->
+                val icon = when (cfg.iconKey.lowercase()) {
+                    "cases" -> Icons.Default.PhoneAndroid
+                    "glass" -> Icons.Default.Shield
+                    "chargers" -> Icons.Default.ElectricalServices
+                    "audio" -> Icons.Default.Headphones
+                    "cables" -> Icons.Default.Cable
+                    "powerbank" -> Icons.Default.BatteryChargingFull
+                    else -> Icons.Default.Star
+                }
+                val parsedColor = try {
+                    Color(android.graphics.Color.parseColor(cfg.colorHex))
+                } catch (_: Exception) {
+                    iCaseOrange
+                }
+                CategoryItem(
+                    name = cfg.name,
+                    icon = icon,
+                    iconColor = parsedColor,
+                    bgColor = parsedColor.copy(alpha = 0.12f)
+                )
+            }
+    }
 
     val topBrands = listOf("Apple", "SAMSUNG", "Xiaomi", "oppo", "vivo", "realme")
 
     val displayedProducts = allProducts.filter { prod ->
+        if (!prod.isVisible) return@filter false
         val matchesCategory = DeviceCompatibilityHelper.matchesHomeCategory(prod, selectedCategory)
         val matchesBrand = if (selectedBrand == null) true else prod.name.contains(selectedBrand!!, ignoreCase = true) || prod.description.contains(selectedBrand!!, ignoreCase = true)
         val matchesSearch = if (searchQuery.isBlank()) true else {
@@ -458,80 +480,6 @@ fun ShopScreen(
                                 }
                             }
                         }
-
-                        // Active filter feedback + instant jump to product list
-                        val hasActiveFilter = selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank() || onlyFitsMyPhone
-                        AnimatedVisibility(visible = hasActiveFilter) {
-                            Surface(
-                                color = iCaseOrangeLight,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, iCaseOrange.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${displayedProducts.size} matching items",
-                                        fontSize = spec.sp(12),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseCharcoal,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(
-                                            color = iCaseOrange,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
-                                                scope.launch { listState.animateScrollToItem(5) }
-                                            }
-                                        ) {
-                                            Text(
-                                                text = "View ↓",
-                                                fontSize = spec.sp(11),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                        Surface(
-                                            color = Color.White,
-                                            shape = RoundedCornerShape(14.dp),
-                                            border = BorderStroke(1.dp, BorderLight),
-                                            modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
-                                                viewModel.selectedCategory.value = "All"
-                                                selectedBrand = null
-                                                searchQuery = ""
-                                                onlyFitsMyPhone = false
-                                            }
-                                        ) {
-                                            Text(
-                                                text = "Clear",
-                                                fontSize = spec.sp(11),
-                                                fontWeight = FontWeight.Bold,
-                                                color = iCaseOrange,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -558,32 +506,6 @@ fun ShopScreen(
                                 color = iCaseNavy,
                                 modifier = Modifier.weight(1f)
                             )
-                            AnimatedVisibility(
-                                visible = selectedCategory != "All" || selectedBrand != null || searchQuery.isNotBlank() || onlyFitsMyPhone,
-                                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f),
-                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.9f)
-                            ) {
-                                Surface(
-                                    color = iCaseRedLight,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.smoothPressClickable(pressedScale = 0.95f) {
-                                        viewModel.selectedCategory.value = "All"
-                                        selectedBrand = null
-                                        searchQuery = ""
-                                        onlyFitsMyPhone = false
-                                    }
-                                ) {
-                                    Text(
-                                        text = "Reset Filter",
-                                        fontSize = spec.sp(12),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseRed,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
                         }
 
                         categoryList.chunked(spec.categoryColumns).forEachIndexed { rowIdx, rowCats ->
@@ -596,7 +518,7 @@ fun ShopScreen(
                                 rowCats.forEachIndexed { colIdx, cat ->
                                     val isSelected = selectedCategory.equals(cat.name, ignoreCase = true)
                                     val catCount = remember(allProducts, cat.name) {
-                                        allProducts.count { DeviceCompatibilityHelper.matchesHomeCategory(it, cat.name) }
+                                        allProducts.count { it.isVisible && DeviceCompatibilityHelper.matchesHomeCategory(it, cat.name) }
                                     }
                                     val containerCol by animateColorAsState(
                                         targetValue = if (isSelected) iCaseOrange else Color.White,
@@ -624,7 +546,7 @@ fun ShopScreen(
                                                 durationMs = 360
                                             )
                                             .smoothPressClickable(pressedScale = 0.95f) {
-                                                viewModel.selectedCategory.value = if (isSelected) "All" else cat.name
+                                                viewModel.navigateToShopCategory(cat.name)
                                             }
                                             .testTag("category_card_${cat.name.lowercase().replace(" ", "_")}"),
                                         shape = RoundedCornerShape(16.dp),
@@ -1157,6 +1079,9 @@ fun ShopScreen(
         visible = showPhonePickerSheet,
         currentBrand = selectedPhoneBrand,
         currentModel = selectedPhoneModel,
+        phoneBrands = phoneBrands,
+        phoneModels = phoneModels,
+        onSubmitModelRequest = { brand, model -> viewModel.submitPhoneModelRequest(brand, model) },
         onDismiss = { showPhonePickerSheet = false },
         onPhoneSelected = { brand, model ->
             viewModel.selectUserPhone(brand, model)

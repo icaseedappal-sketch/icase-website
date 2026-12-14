@@ -3,12 +3,12 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -52,12 +55,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.DeviceCatalog
+import com.example.data.PhoneBrandConfig
+import com.example.data.PhoneModelConfig
+import com.example.data.StoreLogicHelper
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.LocalResponsiveSpec
 import com.example.ui.theme.SurfaceSubtle
 import com.example.ui.theme.iCaseBlue
 import com.example.ui.theme.iCaseNavy
+import com.example.ui.theme.iCaseOrange
 import com.example.ui.theme.iCaseRed
 import com.example.ui.theme.iCaseRedLight
 
@@ -67,12 +73,20 @@ fun SearchableDeviceSelector(
     selectedBrand: String,
     selectedModel: String,
     onDeviceSelected: (brand: String, model: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    phoneBrands: List<PhoneBrandConfig> = remember { StoreLogicHelper.buildSeededBrands() },
+    phoneModels: List<PhoneModelConfig> = remember { StoreLogicHelper.buildSeededModels() },
+    onSubmitModelRequest: (brand: String, model: String) -> Unit = { _, _ -> }
 ) {
     val spec = LocalResponsiveSpec.current
     var showModelPickerDialog by remember { mutableStateOf(false) }
     var showManualModelInput by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    val visibleBrands = remember(phoneBrands) {
+        val visible = phoneBrands.filter { it.visible }.sortedBy { it.sortOrder }.map { it.name }
+        visible.ifEmpty { StoreLogicHelper.seeded15Brands }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -88,7 +102,7 @@ fun SearchableDeviceSelector(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            (DeviceCatalog.majorBrands + "Other").forEach { brand ->
+            (visibleBrands + "Other").forEach { brand ->
                 val isSelected = selectedBrand.equals(brand, ignoreCase = true)
                 FilterChip(
                     selected = isSelected,
@@ -164,7 +178,7 @@ fun SearchableDeviceSelector(
                     .testTag("toggle_manual_device_entry")
             ) {
                 Text(
-                    text = if (showManualModelInput) "Browse Model List" else "Not listed? Type manually",
+                    text = if (showManualModelInput) "Browse Model List" else "My phone is not listed",
                     fontSize = spec.sp(11.5f),
                     fontWeight = FontWeight.Bold,
                     color = iCaseRed,
@@ -202,19 +216,22 @@ fun SearchableDeviceSelector(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selectedModel.isNotBlank()) iCaseRedLight else SurfaceSubtle),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        color = if (selectedModel.isNotBlank()) iCaseRedLight else SurfaceSubtle,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PhoneAndroid,
-                            contentDescription = null,
-                            tint = if (selectedModel.isNotBlank()) iCaseRed else Color(0xFF64748B),
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhoneAndroid,
+                                contentDescription = null,
+                                tint = if (selectedModel.isNotBlank()) iCaseRed else Color(0xFF64748B),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -255,7 +272,10 @@ fun SearchableDeviceSelector(
         }
 
         AnimatedVisibility(visible = showManualModelInput) {
-            Column(modifier = Modifier.padding(top = 10.dp)) {
+            Column(
+                modifier = Modifier.padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = selectedModel,
                     onValueChange = { typedModel ->
@@ -263,7 +283,7 @@ fun SearchableDeviceSelector(
                         onDeviceSelected(effectiveBrand, typedModel)
                     },
                     label = { Text("Enter Your Device Model Manually") },
-                    placeholder = { Text("e.g. Nothing Phone (2a), Pixel 8a, Moto Edge 50") },
+                    placeholder = { Text("e.g. Nothing Phone (3a), Pixel 9a, Moto Edge 50") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Edit,
@@ -284,20 +304,54 @@ fun SearchableDeviceSelector(
                         .fillMaxWidth()
                         .testTag("manual_device_model_input")
                 )
+                if (selectedModel.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            onSubmitModelRequest(selectedBrand.ifBlank { "Other" }, selectedModel.trim())
+                            showManualModelInput = false
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.heightIn(min = 42.dp)
+                    ) {
+                        Text(
+                            text = "Confirm \"${selectedModel.trim()}\" & Request Model",
+                            fontSize = spec.sp(12),
+                            fontWeight = FontWeight.Bold,
+                            color = iCaseNavy
+                        )
+                    }
+                }
             }
         }
     }
 
     var modalBrand by remember { mutableStateOf(selectedBrand) }
+    var modalManualMode by remember { mutableStateOf(false) }
+    var modalManualBrand by remember { mutableStateOf(selectedBrand) }
+    var modalManualModel by remember { mutableStateOf("") }
+
     LaunchedEffect(showModelPickerDialog, selectedBrand) {
         if (showModelPickerDialog) {
             modalBrand = selectedBrand
+            modalManualMode = false
+            modalManualBrand = selectedBrand
+            modalManualModel = ""
         }
     }
-    val filteredOptions = remember(modalBrand, searchQuery) {
-        DeviceCatalog.searchModels(modalBrand, searchQuery)
+
+    val filteredOptions = remember(phoneModels, modalBrand, searchQuery) {
+        val cleanQuery = searchQuery.trim()
+        val brand = if (modalBrand.isBlank() || modalBrand == "Other") "" else modalBrand
+        val matching = phoneModels.filter { it.visible }.filter { m ->
+            val brandOk = brand.isBlank() || m.brand.equals(brand, ignoreCase = true)
+            val queryOk = cleanQuery.isBlank() ||
+                m.name.contains(cleanQuery, ignoreCase = true) ||
+                m.brand.contains(cleanQuery, ignoreCase = true) ||
+                m.keywords.any { it.contains(cleanQuery, ignoreCase = true) }
+            brandOk && queryOk
+        }
+        StoreLogicHelper.sortModelsNewestFirst(matching)
     }
-    val listMaxHeight = (spec.availableHeight * 0.34f).coerceIn(160.dp, 300.dp)
 
     NativeBottomSheetModal(
         visible = showModelPickerDialog,
@@ -330,34 +384,66 @@ fun SearchableDeviceSelector(
             }
         },
         actions = {
+            OutlinedButton(
+                onClick = {
+                    if (modalManualMode) {
+                        modalManualMode = false
+                    } else {
+                        modalManualBrand = modalBrand
+                        modalManualModel = searchQuery.trim()
+                        modalManualMode = true
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, iCaseOrange.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .weight(1f)
+            ) {
+                Text(
+                    text = if (modalManualMode) "Back to List" else "My phone is not listed",
+                    color = iCaseOrange,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             TextButton(
                 onClick = { showModelPickerDialog = false },
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("repair_device_close_button")
             ) {
                 Text("Close", color = iCaseNavy, fontWeight = FontWeight.Bold)
             }
         }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Brand filter row inside dialog (All + 8 major brands)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(
-                    selected = modalBrand.isBlank(),
-                    onClick = { modalBrand = "" },
+                    selected = !modalManualMode && modalBrand.isBlank(),
+                    onClick = {
+                        modalManualMode = false
+                        modalBrand = ""
+                    },
                     label = { Text("All Brands", fontSize = spec.sp(11)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = iCaseRed,
                         selectedLabelColor = Color.White
                     )
                 )
-                DeviceCatalog.majorBrands.forEach { brand ->
+                visibleBrands.forEach { brand ->
                     FilterChip(
-                        selected = modalBrand.equals(brand, ignoreCase = true),
-                        onClick = { modalBrand = brand },
+                        selected = !modalManualMode && modalBrand.equals(brand, ignoreCase = true),
+                        onClick = {
+                            modalManualMode = false
+                            modalBrand = brand
+                        },
                         label = { Text(brand, fontSize = spec.sp(11)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = iCaseNavy,
@@ -371,8 +457,11 @@ fun SearchableDeviceSelector(
 
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search model (e.g. iPhone 15, S24, Nord 4)") },
+                onValueChange = {
+                    searchQuery = it
+                    modalManualMode = false
+                },
+                placeholder = { Text("Search model (e.g. iPhone 16, S25, Nord 4)") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -399,87 +488,133 @@ fun SearchableDeviceSelector(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = listMaxHeight)
-            ) {
-                if (filteredOptions.isEmpty()) {
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "No matching preset model found.",
-                                fontSize = spec.sp(13),
-                                color = Color(0xFF64748B)
-                            )
-                            if (searchQuery.isNotBlank()) {
+            if (modalManualMode) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = modalManualBrand,
+                        onValueChange = { modalManualBrand = it },
+                        label = { Text("Brand (Optional)") },
+                        placeholder = { Text("e.g. Sony, Honor, Asus") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = modalManualModel,
+                        onValueChange = { modalManualModel = it },
+                        label = { Text("Phone Model *") },
+                        placeholder = { Text("e.g. Xperia 1 VI, Nothing Phone (3a)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val resolvedBrand = modalManualBrand.trim().ifBlank { "Other" }
+                            val resolvedModel = modalManualModel.trim()
+                            if (resolvedModel.isNotBlank()) {
+                                onSubmitModelRequest(resolvedBrand, resolvedModel)
+                                onDeviceSelected(resolvedBrand, resolvedModel)
+                                showModelPickerDialog = false
+                            }
+                        },
+                        enabled = modalManualModel.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = iCaseOrange),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("Use & Request Model", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    if (filteredOptions.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No matching preset model found.",
+                                    fontSize = spec.sp(13),
+                                    color = Color(0xFF64748B)
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = {
-                                        val chosenBrand = modalBrand.ifBlank { "Other" }
-                                        onDeviceSelected(chosenBrand, searchQuery.trim())
-                                        showModelPickerDialog = false
+                                        modalManualBrand = modalBrand.ifBlank { "Other" }
+                                        modalManualModel = searchQuery.trim()
+                                        modalManualMode = true
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(
-                                        text = "Use \"${searchQuery.trim()}\"",
+                                        text = if (searchQuery.isNotBlank()) {
+                                            "Use & Request \"${searchQuery.trim()}\""
+                                        } else {
+                                            "My phone is not listed"
+                                        },
                                         color = iCaseBlue,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
-                    }
-                } else {
-                    items(filteredOptions, key = { "${it.brand}_${it.model}" }) { option ->
-                        val isCurrent = selectedBrand.equals(option.brand, ignoreCase = true) &&
-                            selectedModel.equals(option.model, ignoreCase = true)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCurrent) Color(0xFFEAF2FF) else Color.Transparent)
-                                .smoothPressClickable(pressedScale = 0.97f) {
-                                    onDeviceSelected(option.brand, option.model)
-                                    showModelPickerDialog = false
-                                }
-                                .padding(horizontal = 10.dp, vertical = 12.dp)
-                                .testTag("device_option_${option.brand.lowercase()}_${option.model.lowercase().replace(" ", "_")}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = option.model,
-                                    fontSize = spec.sp(14),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = iCaseNavy
-                                )
-                                if (modalBrand.isBlank()) {
+                    } else {
+                        items(filteredOptions, key = { "${it.id}_${it.brand}_${it.name}" }) { option ->
+                            val isCurrent = selectedBrand.equals(option.brand, ignoreCase = true) &&
+                                selectedModel.equals(option.name, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isCurrent) Color(0xFFEAF2FF) else Color.Transparent)
+                                    .smoothPressClickable(pressedScale = 0.97f) {
+                                        onDeviceSelected(option.brand, option.name)
+                                        showModelPickerDialog = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                    .testTag("device_option_${option.brand.lowercase()}_${option.name.lowercase().replace(" ", "_")}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = option.brand,
-                                        fontSize = spec.sp(11),
-                                        color = Color(0xFF64748B)
+                                        text = option.name,
+                                        fontSize = spec.sp(14),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = iCaseNavy
+                                    )
+                                    if (modalBrand.isBlank()) {
+                                        Text(
+                                            text = option.brand,
+                                            fontSize = spec.sp(11),
+                                            color = Color(0xFF64748B)
+                                        )
+                                    }
+                                }
+                                if (isCurrent) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = iCaseBlue,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
-                            if (isCurrent) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected",
-                                    tint = iCaseBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
                         }
-                        HorizontalDivider(color = Color(0xFFF1F5F9))
                     }
                 }
             }

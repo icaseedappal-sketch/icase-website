@@ -31,6 +31,14 @@ object DeviceCompatibilityHelper {
             m.contains("iphone x")
     }
 
+    fun parseCompatibleModels(product: ProductEntity): List<String> =
+        StoreLogicHelper.parseStringListJson(product.compatibleModelsJson)
+
+    fun parseProductImages(product: ProductEntity): List<String> {
+        val extras = StoreLogicHelper.parseStringListJson(product.extraImagesJson)
+        return (listOf(product.imageUrl) + extras).filter { it.isNotBlank() }.distinct()
+    }
+
     /**
      * Determines whether a phone accessory product fits the user's selected phone brand & model.
      * Returns false if no phone is selected yet.
@@ -43,6 +51,20 @@ object DeviceCompatibilityHelper {
         val brand = phoneBrand.trim().lowercase()
         val model = phoneModel.trim().lowercase()
         if (brand.isBlank() && model.isBlank()) return false
+
+        val explicitModels = parseCompatibleModels(product)
+        if (explicitModels.isNotEmpty()) {
+            val fullUser = listOf(brand, model).filter { it.isNotBlank() }.joinToString(" ")
+            return explicitModels.any { entry ->
+                val e = entry.trim().lowercase()
+                e == "universal" ||
+                    e == "all" ||
+                    e == "all phones" ||
+                    (model.isNotBlank() && (e == model || e.contains(model) || model.contains(e))) ||
+                    (fullUser.isNotBlank() && e == fullUser) ||
+                    (brand.isNotBlank() && e == brand)
+            }
+        }
 
         val name = product.name.lowercase()
         val desc = product.description.lowercase()

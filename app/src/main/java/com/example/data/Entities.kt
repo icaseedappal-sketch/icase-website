@@ -19,7 +19,11 @@ data class ProductEntity(
     val isPopular: Boolean = false,
     val popularityRank: Int = 0,
     val colorOptionsJson: String = "[]",
-    val videoUrl: String = ""
+    val videoUrl: String = "",
+    val extraImagesJson: String = "[]",
+    val compatibleModelsJson: String = "[]",
+    val isVisible: Boolean = true,
+    val isFeatured: Boolean = false
 )
 
 @Entity(tableName = "orders")
@@ -31,15 +35,24 @@ data class OrderEntity(
     val customerPhone: String,
     val whatsappNumber: String,
     val deliveryAddress: String,
-    val deliveryType: String, // "STANDARD" or "ONE_HOUR"
+    val deliveryType: String, // "STANDARD", "ONE_HOUR", "SHOP_PICKUP"
     val itemsJson: String,
     val subtotal: Double,
     val deliveryFee: Double,
     val totalAmount: Double,
-    val status: String = "Order Received", // Order Received -> Processing -> Out for Delivery -> Delivered
+    val status: String = "Pending",
     val statusNotes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val phoneModel: String = "",
+    val installationOption: String = "",
+    val installCharge: Double = 0.0,
+    val installDay: String = "",
+    val installTimeSlot: String = "",
+    val couponCode: String = "",
+    val discountAmount: Double = 0.0,
+    val paymentMethod: String = "Cash on Delivery",
+    val cancelReason: String = ""
 )
 
 @Entity(tableName = "repair_bookings")
@@ -58,10 +71,12 @@ data class RepairBookingEntity(
     val whatsappNumber: String,
     val preferredDate: String,
     val preferredTimeSlot: String,
-    val status: String = "Booking Received", // Booking Received -> Pickup Scheduled -> Device Received -> Repairing -> Repair Completed -> Out for Delivery -> Delivered
+    val status: String = "Booked",
     val adminNotes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val quotedPrice: Double = 0.0,
+    val estimatedDate: String = ""
 )
 
 @Entity(tableName = "app_settings")

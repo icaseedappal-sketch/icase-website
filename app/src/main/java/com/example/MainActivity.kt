@@ -42,6 +42,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.GoogleAuthHelper
+import com.example.data.StoreLogicHelper
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
 import com.example.ui.components.AppBottomNav
@@ -53,6 +54,7 @@ import com.example.ui.components.rememberSystemReducedMotion
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CartAndCheckoutScreen
+import com.example.ui.screens.CategoryProductsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyAddressesScreen
 import com.example.ui.screens.MyOrdersScreen
@@ -106,6 +108,12 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
     val hasCompletedPhoneOnboarding by viewModel.hasCompletedPhoneOnboarding.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val totalCartCount = cartItems.sumOf { it.quantity }
+    val myRepairs by viewModel.myRepairs.collectAsState()
+    val hasActiveRepair = remember(myRepairs) {
+        myRepairs.any { StoreLogicHelper.isRepairActive(it.status) }
+    }
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
     val showAdminDialog by viewModel.showAdminPasswordDialog.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -170,6 +178,9 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
         SelectPhoneScreen(
             initialBrand = selectedPhoneBrand,
             initialModel = selectedPhoneModel,
+            phoneBrands = phoneBrands,
+            phoneModels = phoneModels,
+            onSubmitModelRequest = { brand, model -> viewModel.submitPhoneModelRequest(brand, model) },
             onPhoneConfirmed = { brand, model ->
                 viewModel.selectUserPhone(brand, model)
                 viewModel.navigateToHome()
@@ -195,6 +206,7 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
         currentScreen is Screen.AdminDashboard ||
         currentScreen is Screen.ProductDetail ||
         currentScreen is Screen.Shop ||
+        currentScreen is Screen.CategoryProducts ||
         currentScreen is Screen.Cart ||
         currentScreen is Screen.ScreenGuards ||
         currentScreen is Screen.MyOrders ||
@@ -214,6 +226,7 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
             AppNavigationRail(
                 currentScreen = currentScreen,
                 cartCount = totalCartCount,
+                hasActiveRepair = hasActiveRepair,
                 onNavigate = { screen -> viewModel.navigateTo(screen) }
             )
         }
@@ -240,6 +253,7 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                     AppBottomNav(
                         currentScreen = currentScreen,
                         cartCount = totalCartCount,
+                        hasActiveRepair = hasActiveRepair,
                         onNavigate = { screen -> viewModel.navigateTo(screen) }
                     )
                 }
@@ -266,6 +280,18 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                         val easing = FastOutSlowInEasing
 
                         when {
+                            targetState is Screen.CategoryProducts -> {
+                                (slideInHorizontally(tween(enterDuration, easing = easing)) { it } +
+                                    fadeIn(tween(enterDuration, easing = easing))) togetherWith
+                                    (slideOutHorizontally(tween(exitDuration, easing = easing)) { -it / 4 } +
+                                        fadeOut(tween(exitDuration)))
+                            }
+                            initialState is Screen.CategoryProducts && targetState !is Screen.ProductDetail && targetState !is Screen.Cart -> {
+                                (slideInHorizontally(tween(enterDuration, easing = easing)) { -it / 4 } +
+                                    fadeIn(tween(enterDuration, easing = easing))) togetherWith
+                                    (slideOutHorizontally(tween(exitDuration, easing = easing)) { it } +
+                                        fadeOut(tween(exitDuration)))
+                            }
                             initialIsPrimary && !targetIsPrimary -> {
                                 // Push into detail/sub-page: smooth horizontal slide + fade
                                 (slideInHorizontally(tween(enterDuration, easing = easing)) { it / 8 } +
@@ -312,6 +338,17 @@ fun MainApp(viewModel: AppViewModel = viewModel()) {
                     }
                     is Screen.Shop -> {
                         ShopScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateBack() },
+                            onCartClick = { viewModel.navigateTo(Screen.Cart) },
+                            onProductClick = { product -> viewModel.navigateTo(Screen.ProductDetail(product)) },
+                            onOpenScreenGuards = { viewModel.navigateTo(Screen.ScreenGuards()) },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
+                    is Screen.CategoryProducts -> {
+                        CategoryProductsScreen(
+                            categoryName = screen.category,
                             viewModel = viewModel,
                             onBack = { viewModel.navigateBack() },
                             onCartClick = { viewModel.navigateTo(Screen.Cart) },

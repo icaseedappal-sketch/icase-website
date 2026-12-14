@@ -95,10 +95,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DeviceCompatibilityHelper
+import com.example.data.HomeBannerConfig
 import com.example.data.ProductEntity
 import com.example.data.ReviewRatingHelper
 import com.example.data.ScreenGuardCatalog
 import com.example.data.SelectedPhone
+import com.example.data.StoreLogicHelper
 import com.example.ui.AppViewModel
 import com.example.ui.Screen
 import com.example.ui.components.BrandFooterBanner
@@ -137,17 +139,6 @@ private data class HomeCategoryCircle(
     val onClick: () -> Unit
 )
 
-private data class HomePromoSlide(
-    val eyebrow: String,
-    val title: String,
-    val highlight: String,
-    val ctaText: String,
-    val bgStart: Color,
-    val bgEnd: Color,
-    val useHeroArtwork: Boolean,
-    val onClick: () -> Unit
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
@@ -170,6 +161,10 @@ fun HomeScreen(
     val publicProductReviews by viewModel.publicProductReviews.collectAsState()
     val customerProfile by viewModel.customerProfile.collectAsState()
     val screenGuardConfig by viewModel.screenGuardConfig.collectAsState()
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
+    val homeBanners by viewModel.homeBanners.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
 
     val selectedPhone = remember(selectedPhoneBrand, selectedPhoneModel) {
         SelectedPhone(selectedPhoneBrand, selectedPhoneModel)
@@ -186,6 +181,7 @@ fun HomeScreen(
 
     val displayedProducts = remember(allProducts, searchQuery, onlyFitsMyPhone, selectedPhoneBrand, selectedPhoneModel) {
         allProducts.filter { prod ->
+            if (!prod.isVisible) return@filter false
             val matchesSearch = if (searchQuery.isBlank()) true else {
                 prod.name.contains(searchQuery, ignoreCase = true) ||
                     prod.description.contains(searchQuery, ignoreCase = true) ||
@@ -200,45 +196,36 @@ fun HomeScreen(
                 if (selectedPhone.isSelected &&
                     DeviceCompatibilityHelper.doesProductFitPhone(prod, selectedPhoneBrand, selectedPhoneModel)
                 ) 1 else 0
-            }.thenByDescending { it.isPopular }.thenBy { it.popularityRank }
+            }.thenByDescending { it.isFeatured }.thenByDescending { it.isPopular }.thenBy { it.popularityRank }
         )
     }
 
-    val promoSlides = remember(viewModel, onNavigateToRepair) {
-        listOf(
-            HomePromoSlide(
-                eyebrow = "iCASE SPECIAL OFFER",
-                title = "Phone Cases & Gear",
-                highlight = "Up to 40% OFF",
-                ctaText = "Shop Now",
-                bgStart = Color(0xFF0A1128),
-                bgEnd = Color(0xFF1E293B),
-                useHeroArtwork = true,
-                onClick = { viewModel.navigateToShopCategory("All") }
-            ),
-            HomePromoSlide(
-                eyebrow = "EDGE-TO-EDGE PROTECTION",
-                title = "9H Tempered Glass",
-                highlight = "Custom Fit Today",
-                ctaText = "Shop Now",
-                bgStart = Color(0xFF1F2937),
-                bgEnd = Color(0xFF374151),
-                useHeroArtwork = false,
-                onClick = { viewModel.navigateTo(Screen.ScreenGuards("TEMPERED_GLASS")) }
-            ),
-            HomePromoSlide(
-                eyebrow = "DOORSTEP CARE • EDAPPAL",
-                title = "Express Repair",
-                highlight = "Free Home Pickup",
-                ctaText = "Book Repair",
-                bgStart = Color(0xFF141414),
-                bgEnd = Color(0xFF2C1810),
-                useHeroArtwork = false,
-                onClick = { onNavigateToRepair() }
-            )
-        )
+    val activeBanners = remember(homeBanners) {
+        homeBanners
+            .filter { StoreLogicHelper.isBannerActiveToday(it) }
+            .sortedBy { it.sortOrder }
     }
-    val pagerState = rememberPagerState(pageCount = { promoSlides.size })
+    val bannerPagerState = rememberPagerState(pageCount = { activeBanners.size.coerceAtLeast(1) })
+
+    fun handleBannerTap(banner: HomeBannerConfig) {
+        val targetType = banner.targetType.trim().uppercase()
+        val targetValue = banner.targetValue.trim()
+        if (targetType == "PRODUCT" && targetValue.isNotBlank()) {
+            val matched = allProducts.firstOrNull {
+                it.id == targetValue || it.name.equals(targetValue, ignoreCase = true)
+            }
+            if (matched != null) {
+                onProductClick(matched)
+                return
+            }
+        }
+        when {
+            targetValue.equals("Repair", ignoreCase = true) -> onNavigateToRepair()
+            targetValue.equals("TEMPERED_GLASS", ignoreCase = true) -> viewModel.navigateTo(Screen.ScreenGuards("TEMPERED_GLASS"))
+            targetValue.isNotBlank() -> viewModel.navigateToShopCategory(targetValue)
+            else -> viewModel.navigateToShopCategory("All")
+        }
+    }
 
     val homeCategories = remember(viewModel, onNavigateToRepair) {
         listOf(
@@ -345,62 +332,6 @@ fun HomeScreen(
                             }
                         }
 
-                        // Center 5-tap iCASE Logo + Selected Phone Selector Chip
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 6.dp)
-                        ) {
-                            Box(modifier = Modifier.testTag("app_logo_tap")) {
-                                ICaseLogo(
-                                    scale = 0.72f,
-                                    showTagline = false,
-                                    onClick = { viewModel.onLogoClicked() }
-                                )
-                            }
-                            Surface(
-                                color = if (selectedPhone.isSelected) iCaseOrangeLight else SurfaceSubtle,
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selectedPhone.isSelected) iCaseOrange.copy(alpha = 0.35f) else BorderLight
-                                ),
-                                modifier = Modifier
-                                    .smoothPressClickable(pressedScale = 0.96f) { showPhonePickerSheet = true }
-                                    .testTag("home_phone_selector_chip")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PhoneAndroid,
-                                        contentDescription = null,
-                                        tint = if (selectedPhone.isSelected) iCaseOrange else Color(0xFF6B7280),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (selectedPhone.isSelected) selectedPhone.displayName else "Select your phone",
-                                        fontSize = spec.sp(11),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selectedPhone.isSelected) iCaseOrangeDark else iCaseCharcoal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Change phone",
-                                        tint = if (selectedPhone.isSelected) iCaseOrange else Color(0xFF6B7280),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
-
                         val bellInteraction = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = { viewModel.navigateTo(Screen.TrackOrder) },
@@ -427,7 +358,7 @@ fun HomeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     // 2. Rounded Search Pill Bar matching reference Screen 1
                     val searchBorderColor by animateColorAsState(
@@ -532,148 +463,222 @@ fun HomeScreen(
             }
         }
 
-        // 3. Promo Banner Carousel with "Shop Now" button & pager indicator dots
-        item {
-            ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
-                ) {
-                    HorizontalPager(
-                        state = pagerState,
+        // 2b. Optional Store Announcement Strip controlled from Admin Settings
+        if (extendedSettings.announcementText.isNotBlank()) {
+            item {
+                ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                    Surface(
+                        color = iCaseOrangeLight,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, iCaseOrange.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("home_promo_pager")
-                    ) { pageIndex ->
-                        val slide = promoSlides[pageIndex]
-                        Card(
+                            .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
+                            .testTag("home_announcement_strip")
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(
-                                    if (pageIndex == 0) {
-                                        Modifier.staggeredReveal(
-                                            index = 0,
-                                            stepDelayMs = 150,
-                                            maxDelayMs = 900,
-                                            slideOffsetDp = 18f,
-                                            durationMs = 500
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .smoothPressClickable(pressedScale = 0.985f) { slide.onClick() }
-                                .testTag("home_promo_banner_$pageIndex"),
-                            shape = RoundedCornerShape(22.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(iCaseOrange)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = extendedSettings.announcementText.trim(),
+                                fontSize = spec.sp(12.5f),
+                                fontWeight = FontWeight.SemiBold,
+                                color = iCaseCharcoal,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Dynamic Promo Banner Carousel (hidden completely if 0 active banners)
+        if (activeBanners.isNotEmpty()) {
+            item {
+                ResponsiveCenteredBox(maxWidth = spec.browseMaxWidth) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spec.horizontalPadding, vertical = 4.dp)
+                    ) {
+                        HorizontalPager(
+                            state = bannerPagerState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_promo_pager")
+                        ) { pageIndex ->
+                            val banner = activeBanners[pageIndex]
+                            val isFullImage = banner.layout.equals("FULL_IMAGE", ignoreCase = true) && banner.imageUrl.isNotBlank()
+                            Card(
+                                modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(if (spec.isCompactSmall) 168.dp else 182.dp)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(slide.bgStart, slide.bgEnd)
-                                        )
-                                    )
-                            ) {
-                                if (slide.useHeroArtwork) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_hero_clean_1796213693114),
-                                        contentDescription = "iCASE Phone Accessories",
-                                        contentScale = ContentScale.Crop,
-                                        alignment = Alignment.CenterEnd,
-                                        modifier = Modifier.matchParentSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    0.0f to slide.bgStart.copy(alpha = 0.95f),
-                                                    0.55f to slide.bgStart.copy(alpha = 0.80f),
-                                                    0.85f to slide.bgStart.copy(alpha = 0.30f),
-                                                    1.0f to slide.bgStart.copy(alpha = 0.12f)
-                                                )
+                                    .then(
+                                        if (pageIndex == 0) {
+                                            Modifier.staggeredReveal(
+                                                index = 0,
+                                                stepDelayMs = 150,
+                                                maxDelayMs = 900,
+                                                slideOffsetDp = 18f,
+                                                durationMs = 500
                                             )
+                                        } else {
+                                            Modifier
+                                        }
                                     )
-                                }
-
-                                Column(
+                                    .smoothPressClickable(pressedScale = 0.985f) { handleBannerTap(banner) }
+                                    .testTag("home_promo_banner_$pageIndex"),
+                                shape = RoundedCornerShape(22.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween
+                                        .fillMaxWidth()
+                                        .height(if (spec.isCompactSmall) 168.dp else 182.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(Color(0xFF0A1128), Color(0xFF1E293B))
+                                            )
+                                        )
                                 ) {
-                                    Column(modifier = Modifier.fillMaxWidth(0.75f)) {
-                                        Text(
-                                            text = slide.eyebrow,
-                                            fontSize = spec.sp(10.5f),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFFFB07A),
-                                            maxLines = 1
+                                    if (isFullImage) {
+                                        PouchThumbImage(
+                                            imageUrl = banner.imageUrl,
+                                            contentDescription = banner.heading.ifBlank { "Promotional Banner" },
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.matchParentSize()
                                         )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = slide.title,
-                                            fontSize = spec.sp(20),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = slide.highlight,
-                                            fontSize = spec.sp(22),
-                                            fontWeight = FontWeight.Black,
-                                            color = iCaseGold,
-                                            maxLines = 1
-                                        )
-                                    }
-
-                                    val ctaInteraction = remember { MutableInteractionSource() }
-                                    Button(
-                                        onClick = { slide.onClick() },
-                                        interactionSource = ctaInteraction,
-                                        colors = ButtonDefaults.buttonColors(containerColor = iCaseOrange),
-                                        shape = RoundedCornerShape(22.dp),
-                                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                                        modifier = Modifier
-                                            .heightIn(min = 40.dp)
-                                            .smoothPressScale(ctaInteraction, pressedScale = 0.95f)
-                                            .testTag("promo_shop_now_button_$pageIndex")
-                                    ) {
-                                        Text(
-                                            text = slide.ctaText,
-                                            fontSize = spec.sp(13),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-
-                                // Pager dots centered at bottom matching reference Screen 1
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    repeat(promoSlides.size) { dotIdx ->
-                                        val isCurrent = pagerState.currentPage == dotIdx
                                         Box(
                                             modifier = Modifier
-                                                .width(if (isCurrent) 16.dp else 6.dp)
-                                                .height(6.dp)
-                                                .clip(CircleShape)
+                                                .matchParentSize()
                                                 .background(
-                                                    if (isCurrent) iCaseOrange else Color.White.copy(alpha = 0.55f)
+                                                    Brush.horizontalGradient(
+                                                        0.0f to Color(0xFF0A1128).copy(alpha = 0.85f),
+                                                        0.6f to Color(0xFF0A1128).copy(alpha = 0.50f),
+                                                        1.0f to Color(0xFF0A1128).copy(alpha = 0.18f)
+                                                    )
                                                 )
                                         )
+                                    } else if (banner.imageUrl.isNotBlank()) {
+                                        PouchThumbImage(
+                                            imageUrl = banner.imageUrl,
+                                            contentDescription = banner.heading.ifBlank { "Promotional Banner" },
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .fillMaxWidth(0.46f)
+                                                .height(if (spec.isCompactSmall) 168.dp else 182.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        0.0f to Color(0xFF0A1128),
+                                                        0.52f to Color(0xFF0A1128).copy(alpha = 0.95f),
+                                                        0.82f to Color(0xFF0A1128).copy(alpha = 0.28f),
+                                                        1.0f to Color.Transparent
+                                                    )
+                                                )
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth(if (isFullImage) 0.85f else 0.70f)) {
+                                            if (banner.smallLabel.isNotBlank()) {
+                                                Text(
+                                                    text = banner.smallLabel.uppercase(),
+                                                    fontSize = spec.sp(10.5f),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFFFB07A),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                            }
+                                            if (banner.heading.isNotBlank()) {
+                                                Text(
+                                                    text = banner.heading,
+                                                    fontSize = spec.sp(20),
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (banner.offerText.isNotBlank()) {
+                                                Text(
+                                                    text = banner.offerText,
+                                                    fontSize = spec.sp(20),
+                                                    fontWeight = FontWeight.Black,
+                                                    color = iCaseGold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        val ctaText = banner.buttonText.trim().ifBlank { "Shop Now" }
+                                        val ctaInteraction = remember { MutableInteractionSource() }
+                                        Button(
+                                            onClick = { handleBannerTap(banner) },
+                                            interactionSource = ctaInteraction,
+                                            colors = ButtonDefaults.buttonColors(containerColor = iCaseOrange),
+                                            shape = RoundedCornerShape(22.dp),
+                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 40.dp)
+                                                .smoothPressScale(ctaInteraction, pressedScale = 0.95f)
+                                                .testTag("promo_shop_now_button_$pageIndex")
+                                        ) {
+                                            Text(
+                                                text = ctaText,
+                                                fontSize = spec.sp(13),
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
+                                    if (activeBanners.size > 1) {
+                                        Row(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            repeat(activeBanners.size) { dotIdx ->
+                                                val isCurrent = bannerPagerState.currentPage == dotIdx
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(if (isCurrent) 16.dp else 6.dp)
+                                                        .height(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isCurrent) iCaseOrange else Color.White.copy(alpha = 0.55f)
+                                                        )
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -770,42 +775,70 @@ fun HomeScreen(
                         )
                     }
 
-                    if (selectedPhone.isSelected) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = iCaseGreenLight,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, iCaseGreen.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .smoothPressClickable(pressedScale = 0.95f) {
+                                    showPhonePickerSheet = true
+                                }
+                                .testTag("home_fits_my_phone_filter")
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF047857),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (selectedPhone.isSelected) {
+                                        "Filter: Fits ${selectedPhone.model}"
+                                    } else {
+                                        "Filter: Select your phone"
+                                    },
+                                    fontSize = spec.sp(11.5f),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF065F46),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Change phone",
+                                    tint = Color(0xFF047857),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        if (selectedPhone.isSelected) {
                             Surface(
-                                color = if (onlyFitsMyPhone) iCaseGreen else iCaseGreenLight,
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.dp, iCaseGreen.copy(alpha = 0.4f)),
+                                color = if (onlyFitsMyPhone) iCaseGreen else SurfaceSubtle,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, if (onlyFitsMyPhone) iCaseGreen else BorderLight),
                                 modifier = Modifier
                                     .smoothPressClickable(pressedScale = 0.95f) {
                                         onlyFitsMyPhone = !onlyFitsMyPhone
                                     }
-                                    .testTag("home_fits_my_phone_filter")
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = if (onlyFitsMyPhone) Color.White else Color(0xFF047857),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = if (onlyFitsMyPhone) "Showing: Fits ${selectedPhone.model}" else "Filter: Fits ${selectedPhone.model}",
-                                        fontSize = spec.sp(11.5f),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (onlyFitsMyPhone) Color.White else Color(0xFF065F46),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = if (onlyFitsMyPhone) "Only Fits" else "All Items",
+                                    fontSize = spec.sp(11),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (onlyFitsMyPhone) Color.White else Color(0xFF475569),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
                         }
                     }
@@ -1125,9 +1158,11 @@ fun HomeScreen(
             }
         }
 
-        // 10. Brand Footer
+        // 10. Brand Footer (with 5-tap Admin access on logo)
         item {
-            BrandFooterBanner()
+            BrandFooterBanner(
+                onLogoClick = { viewModel.onLogoClicked() }
+            )
         }
     }
 
@@ -1135,6 +1170,9 @@ fun HomeScreen(
         visible = showPhonePickerSheet,
         currentBrand = selectedPhoneBrand,
         currentModel = selectedPhoneModel,
+        phoneBrands = phoneBrands,
+        phoneModels = phoneModels,
+        onSubmitModelRequest = { brand, model -> viewModel.submitPhoneModelRequest(brand, model) },
         onDismiss = { showPhonePickerSheet = false },
         onPhoneSelected = { brand, model ->
             viewModel.selectUserPhone(brand, model)

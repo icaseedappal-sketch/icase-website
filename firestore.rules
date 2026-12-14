@@ -2,6 +2,23 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'icaseedappal@gmail.com' &&
+          request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStaff() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
     function isValidProduct(data) {
       return data.keys().hasAll(['id', 'name', 'category', 'price', 'imageUrl', 'inStock'])
         && data.id is string && data.id.size() > 0
@@ -9,24 +26,99 @@ service cloud.firestore {
         && data.category is string
         && (data.price is number && data.price >= 0)
         && data.imageUrl is string
-        && data.inStock is bool;
+        && data.inStock is bool
+        && (!('stockCount' in data) || (data.stockCount is int && data.stockCount >= 0))
+        && (!('isVisible' in data) || data.isVisible is bool)
+        && (!('isFeatured' in data) || data.isFeatured is bool);
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() > 0
+        && data.name is string && data.name.size() > 0
+        && (!('visible' in data) || data.visible is bool)
+        && (!('sortOrder' in data) || data.sortOrder is int);
+    }
+
+    function isValidPhoneBrand(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() > 0
+        && data.name is string && data.name.size() > 0
+        && (!('visible' in data) || data.visible is bool)
+        && (!('sortOrder' in data) || data.sortOrder is int);
+    }
+
+    function isValidPhoneModel(data) {
+      return data.keys().hasAll(['id', 'brand', 'name'])
+        && data.id is string && data.id.size() > 0
+        && data.brand is string && data.brand.size() > 0
+        && data.name is string && data.name.size() > 0
+        && (!('visible' in data) || data.visible is bool);
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['id', 'heading', 'buttonText', 'active'])
+        && data.id is string && data.id.size() > 0
+        && data.heading is string
+        && data.buttonText is string
+        && data.active is bool;
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll(['code', 'type', 'value', 'active'])
+        && data.code is string && data.code.size() > 0
+        && data.type in ['PERCENTAGE', 'FLAT']
+        && (data.value is number && data.value >= 0)
+        && data.active is bool
+        && (!('usageLimit' in data) || (data.usageLimit is int && data.usageLimit >= 0))
+        && (!('usedCount' in data) || (data.usedCount is int && data.usedCount >= 0));
+    }
+
+    function isValidModelRequest(data) {
+      return data.keys().hasAll(['id', 'brand', 'modelName', 'status'])
+        && data.id is string && data.id.size() > 0
+        && data.brand is string && data.brand.size() > 0
+        && data.modelName is string && data.modelName.size() > 0
+        && data.status is string;
     }
 
     function isValidOrder(data) {
-      return data.keys().hasAll(['id', 'customerName', 'customerPhone', 'deliveryAddress', 'deliveryType', 'totalAmount', 'status', 'itemsJson'])
+      return data.keys().hasAll([
+          'id', 'userId', 'customerName', 'customerPhone',
+          'deliveryAddress', 'deliveryType', 'totalAmount', 'status', 'itemsJson'
+        ])
         && data.id is string && data.id.size() > 0
+        && data.userId is string && data.userId.size() > 0
         && data.customerName is string && data.customerName.size() > 0
         && data.customerPhone is string && data.customerPhone.size() > 0
-        && data.deliveryAddress is string && data.deliveryAddress.size() > 0
-        && data.deliveryType in ['STANDARD', 'ONE_HOUR']
+        && data.deliveryAddress is string
+        && (data.deliveryType == 'SHOP_PICKUP' || data.deliveryAddress.size() > 0)
+        && data.deliveryType in ['STANDARD', 'ONE_HOUR', 'SHOP_PICKUP']
         && (data.totalAmount is number && data.totalAmount >= 0)
-        && data.status in ['Order Received', 'Processing', 'Out for Delivery', 'Delivered']
-        && data.itemsJson is string;
+        && data.status in [
+          'Pending',
+          'Confirmed',
+          'Technician assigned',
+          'On the way',
+          'Out for delivery',
+          'Out for Delivery',
+          'Installed',
+          'Delivered',
+          'Cancelled',
+          'Order Received',
+          'Processing'
+        ]
+        && data.itemsJson is string
+        && (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is int);
     }
 
     function isValidRepair(data) {
-      return data.keys().hasAll(['id', 'brandName', 'modelName', 'complaintsJson', 'pickupAddress', 'customerName', 'phoneNumber', 'status'])
+      return data.keys().hasAll([
+          'id', 'userId', 'brandName', 'modelName',
+          'complaintsJson', 'pickupAddress', 'customerName', 'phoneNumber', 'status'
+        ])
         && data.id is string && data.id.size() > 0
+        && data.userId is string && data.userId.size() > 0
         && data.brandName is string && data.brandName.size() > 0
         && data.modelName is string && data.modelName.size() > 0
         && data.complaintsJson is string
@@ -34,14 +126,20 @@ service cloud.firestore {
         && data.customerName is string && data.customerName.size() > 0
         && data.phoneNumber is string && data.phoneNumber.size() > 0
         && data.status in [
+          'Booked',
+          'Received',
+          'Diagnosing',
+          'Repairing',
+          'Ready',
+          'Delivered',
           'Booking Received',
           'Pickup Scheduled',
           'Device Received',
-          'Repairing',
           'Repair Completed',
           'Out for Delivery',
-          'Delivered'
-        ];
+          'Cancelled'
+        ]
+        && (!('quotedPrice' in data) || (data.quotedPrice is number && data.quotedPrice >= 0));
     }
 
     function isValidUserProfile(data) {
@@ -52,7 +150,10 @@ service cloud.firestore {
     }
 
     function isValidReview(data) {
-      return data.keys().hasAll(['id', 'referenceId', 'reviewType', 'targetTitle', 'customerName', 'rating', 'comment', 'isVerified', 'isApproved'])
+      return data.keys().hasAll([
+          'id', 'referenceId', 'reviewType', 'targetTitle',
+          'customerName', 'rating', 'comment', 'isVerified', 'isApproved'
+        ])
         && data.id is string && data.id.size() > 0
         && data.referenceId is string && data.referenceId.size() > 0
         && data.reviewType in ['PRODUCT', 'SERVICE']
@@ -65,47 +166,121 @@ service cloud.firestore {
         && (data.reviewType == 'PRODUCT' || data.isApproved == false);
     }
 
-    // Products catalog
+    // Storefront Catalog, Categories, Phone Catalog, Banners & Global Settings
     match /products/{productId} {
-      allow read: if true;
-      allow create, update: if isValidProduct(request.resource.data);
-      allow delete: if true;
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Real Customer Orders: Live synchronization between customers and admin
-    match /orders/{orderId} {
-      allow read: if true;
-      allow create: if isValidOrder(request.resource.data);
-      allow update: if isValidOrder(request.resource.data);
-      allow delete: if true;
+    match /categories/{categoryId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidCategory(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Real Repair Bookings: Live synchronization between customers and admin
-    match /repairs/{repairId} {
-      allow read: if true;
-      allow create: if isValidRepair(request.resource.data);
-      allow update: if isValidRepair(request.resource.data);
-      allow delete: if true;
+    match /phone_brands/{brandId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidPhoneBrand(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Customer Profiles: Live synchronization across mobile app & companion website
-    match /users/{userId} {
-      allow read: if true;
-      allow create, update: if isValidUserProfile(request.resource.data);
-      allow delete: if true;
+    match /phone_models/{modelId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidPhoneModel(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Verified Customer Reviews (Product reviews require admin approval; Service reviews remain private)
-    match /reviews/{reviewId} {
-      allow read: if true;
-      allow create, update: if isValidReview(request.resource.data);
-      allow delete: if true;
+    match /banners/{bannerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidBanner(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // App Settings (e.g. One Hour Delivery toggle, fees, support contact)
     match /settings/{settingKey} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Coupons: Customers can validate a single coupon code document by ID, never list all coupons
+    match /coupons/{code} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidCoupon(request.resource.data);
+      allow update: if (isAdmin() && isValidCoupon(request.resource.data)) ||
+        (isSignedIn() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedCount']) &&
+          request.resource.data.usedCount == resource.data.usedCount + 1);
+      allow delete: if isAdmin();
+    }
+
+    // Customer "My phone is not listed" requests
+    match /model_requests/{reqId} {
+      allow create: if isSignedIn() && isValidModelRequest(request.resource.data);
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Orders: Strict owner isolation + Admin/Staff fulfillment access
+    match /orders/{orderId} {
+      allow create: if isSignedIn()
+        && isValidOrder(request.resource.data)
+        && request.resource.data.userId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid)
+        || isAdmin()
+        || isStaff();
+      allow update: if (isAdmin() && isValidOrder(request.resource.data))
+        || (isStaff() && isValidOrder(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    // Repair Bookings: Strict owner isolation + Admin/Staff fulfillment access
+    match /repairs/{repairId} {
+      allow create: if isSignedIn()
+        && isValidRepair(request.resource.data)
+        && request.resource.data.userId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid)
+        || isAdmin()
+        || isStaff();
+      allow update: if (isAdmin() && isValidRepair(request.resource.data))
+        || (isStaff() && isValidRepair(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    // Customer Profiles: Own UID or Admin only
+    match /users/{userId} {
+      allow read: if (isSignedIn() && request.auth.uid == userId) || isAdmin();
+      allow create, update: if ((isSignedIn() && request.auth.uid == userId) || isAdmin())
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.userId == userId;
+      allow delete: if isAdmin();
+    }
+
+    // Reviews: Public approved product reviews readable by signed-in users; pending/service private to author & Admin
+    match /reviews/{reviewId} {
+      allow read: if (isSignedIn() && resource.data.reviewType == 'PRODUCT' && resource.data.isApproved == true)
+        || (isSignedIn() && resource.data.userId == request.auth.uid)
+        || isAdmin();
+      allow create: if isSignedIn()
+        && isValidReview(request.resource.data)
+        && request.resource.data.isApproved == false
+        && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin() && isValidReview(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Admin Activity Logs & Role Membership Registries
+    match /admin_logs/{logId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if isAdmin();
+    }
+
+    match /staff/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if isAdmin();
     }
   }
 }

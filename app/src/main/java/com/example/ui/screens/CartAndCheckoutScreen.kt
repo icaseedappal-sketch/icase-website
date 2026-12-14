@@ -107,6 +107,7 @@ import com.example.data.DeviceCompatibilityHelper
 import com.example.data.GoogleAuthHelper
 import com.example.data.OrderEntity
 import com.example.data.SelectedPhone
+import com.example.data.StoreLogicHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.LocalReducedMotion
 import com.example.ui.components.NativeBottomSheetModal
@@ -128,6 +129,10 @@ import com.example.ui.theme.iCaseLightBlue
 import com.example.ui.theme.iCaseNavy
 import com.example.ui.theme.iCaseOrange
 import com.example.ui.theme.iCaseOrangeLight
+import com.example.ui.theme.iCaseRed
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -157,6 +162,15 @@ fun CartAndCheckoutScreen(
     val freeDeliveryThreshold by viewModel.freeDeliveryThreshold.collectAsState()
     val isStoreOnline by viewModel.isStoreOnline.collectAsState()
     val isPlacingOrder by viewModel.isPlacingOrder.collectAsState()
+    val phoneBrands by viewModel.phoneBrands.collectAsState()
+    val phoneModels by viewModel.phoneModels.collectAsState()
+    val extendedSettings by viewModel.extendedSettings.collectAsState()
+    val myOrders by viewModel.myOrders.collectAsState()
+
+    val appliedCoupon by viewModel.appliedCoupon.collectAsState()
+    val appliedCouponDiscount by viewModel.appliedCouponDiscount.collectAsState()
+    val couponErrorMessage by viewModel.couponErrorMessage.collectAsState()
+    val isValidatingCoupon by viewModel.isValidatingCoupon.collectAsState()
 
     var isCheckoutStep by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -164,8 +178,7 @@ fun CartAndCheckoutScreen(
     var showPhonePickerSheet by remember { mutableStateOf(false) }
 
     var discountInput by remember { mutableStateOf("") }
-    var appliedPromoCode by remember { mutableStateOf("") }
-    var promoFeedback by remember { mutableStateOf<String?>(null) }
+    var checkoutValidationError by remember { mutableStateOf<String?>(null) }
 
     var customerName by remember(customerProfile) { mutableStateOf(customerProfile.name) }
     var customerPhone by remember(customerProfile) { mutableStateOf(customerProfile.phone) }
@@ -173,35 +186,103 @@ fun CartAndCheckoutScreen(
     var deliveryAddress by remember(customerProfile) { mutableStateOf(customerProfile.address) }
 
     val allItemsEligibleForOneHour = cartItems.isNotEmpty() && cartItems.all { it.product.isOneHourEligible }
-    val canChooseOneHour = allItemsEligibleForOneHour && isOneHourGloballyEnabled
-
-    var selectedDeliveryType by remember { mutableStateOf("STANDARD") }
-    LaunchedEffect(canChooseOneHour) {
-        if (!canChooseOneHour && selectedDeliveryType == "ONE_HOUR") {
-            selectedDeliveryType = "STANDARD"
-        }
-    }
+    val canChooseOneHour = allItemsEligibleForOneHour && isOneHourGloballyEnabled && extendedSettings.oneHourEnabled
 
     val subtotal = cartItems.sumOf { it.product.price * it.quantity }
-    val discountAmount = remember(subtotal, appliedPromoCode) {
-        when (appliedPromoCode) {
-            "ICASE10", "SAVE10" -> (subtotal * 0.10).roundToInt().toDouble()
-            "FIRST50" -> if (subtotal >= 199.0) 50.0 else 0.0
-            else -> 0.0
+    LaunchedEffect(subtotal) {
+        viewModel.recalculateAppliedCoupon(subtotal)
+    }
+
+    val needsInstallation = remember(cartItems) {
+        StoreLogicHelper.cartRequiresInstallation(cartItems)
+    }
+    val availableInstallOptions = remember(extendedSettings) {
+        buildList {
+            if (extendedSettings.shopInstallEnabled) add("Shop Installation")
+            if (extendedSettings.homeInstallEnabled) add("Home Installation")
+            if (extendedSettings.deliveryPickupInstallEnabled) add("Delivery / Pickup")
+        }.ifEmpty { listOf("Delivery / Pickup") }
+    }
+    var selectedInstallOption by remember { mutableStateOf("") }
+    LaunchedEffect(needsInstallation, availableInstallOptions) {
+        if (!needsInstallation) {
+            selectedInstallOption = ""
+        } else if (selectedInstallOption.isBlank() || !availableInstallOptions.contains(selectedInstallOption)) {
+            selectedInstallOption = availableInstallOptions.firstOrNull() ?: "Shop Installation"
         }
     }
+
+    val dayOptions = remember {
+        val dayAfterLabel = SimpleDateFormat("EEE, dd MMM", Locale.US)
+            .format(Date(System.currentTimeMillis() + 2L * 86_400_000L))
+        listOf("Today", "Tomorrow", dayAfterLabel)
+    }
+    var selectedInstallDay by remember { mutableStateOf("Today") }
+    val slotOptions = remember(extendedSettings.timeSlots) {
+        extendedSettings.timeSlots.ifEmpty { listOf("10 AM - 1 PM", "2 PM - 5 PM", "5 PM - 8 PM") }
+    }
+    var selectedInstallSlot by remember(slotOptions) { mutableStateOf(slotOptions.first()) }
+    LaunchedEffect(slotOptions) {
+        if (!slotOptions.contains(selectedInstallSlot)) {
+            selectedInstallSlot = slotOptions.first()
+        }
+    }
+
+    val needsInstallSlot = needsInstallation &&
+        (selectedInstallOption == "Shop Installation" || selectedInstallOption == "Home Installation")
+    val isHomeInstall = needsInstallation && selectedInstallOption == "Home Installation"
+    val isShopInstall = needsInstallation && selectedInstallOption == "Shop Installation"
+
+    var selectedDeliveryType by remember { mutableStateOf("STANDARD") }
+    LaunchedEffect(canChooseOneHour, isShopInstall) {
+        if (isShopInstall && selectedDeliveryType == "STANDARD") {
+            selectedDeliveryType = "SHOP_PICKUP"
+        }
+        if (!canChooseOneHour && selectedDeliveryType == "ONE_HOUR") {
+            selectedDeliveryType = if (isShopInstall) "SHOP_PICKUP" else "STANDARD"
+        }
+    }
+
+    val requiresDeliveryAddress = isHomeInstall || selectedDeliveryType != "SHOP_PICKUP"
+
+    val homeVisitAllowedForDay = if (isHomeInstall) {
+        StoreLogicHelper.canBookHomeInstall(myOrders, selectedInstallDay, extendedSettings.dailyHomeVisitLimit)
+    } else true
+    val homeAreaAllowed = if (isHomeInstall) {
+        StoreLogicHelper.matchesAllowedArea(deliveryAddress, extendedSettings.allowedPincodes)
+    } else true
+
+    val appliedPromoCode = appliedCoupon?.code.orEmpty()
+    val discountAmount = appliedCouponDiscount.coerceAtMost(subtotal).coerceAtLeast(0.0)
     val discountedSubtotal = (subtotal - discountAmount).coerceAtLeast(0.0)
+    val installCharge = if (needsInstallation && selectedInstallOption.isNotBlank()) {
+        StoreLogicHelper.calculateInstallationFee(selectedInstallOption, extendedSettings)
+    } else 0.0
     val isFreeStandardQualified = freeDeliveryThreshold > 0.0 && subtotal >= freeDeliveryThreshold
-    val deliveryFee = when {
-        cartItems.isEmpty() -> 0.0
-        selectedDeliveryType == "ONE_HOUR" && canChooseOneHour -> expressDeliveryFee
-        isFreeStandardQualified -> 0.0
-        else -> standardDeliveryFee
+    val deliveryFee = if (cartItems.isEmpty()) {
+        0.0
+    } else {
+        StoreLogicHelper.calculateDeliveryFee(
+            deliveryType = selectedDeliveryType,
+            subtotal = subtotal,
+            settings = extendedSettings.copy(
+                standardFee = standardDeliveryFee,
+                expressFee = expressDeliveryFee,
+                freeThreshold = freeDeliveryThreshold
+            )
+        )
     }
     val cartOnlyTotal = if (cartItems.isEmpty()) 0.0 else discountedSubtotal
-    val checkoutTotal = if (cartItems.isEmpty()) 0.0 else discountedSubtotal + deliveryFee
+    val checkoutTotal = if (cartItems.isEmpty()) 0.0 else (discountedSubtotal + installCharge + deliveryFee).coerceAtLeast(0.0)
 
-    var selectedPaymentMethod by remember { mutableStateOf("UPI") }
+    var selectedPaymentMethod by remember { mutableStateOf("Cash on Delivery") }
+    LaunchedEffect(selectedDeliveryType) {
+        if (selectedDeliveryType == "SHOP_PICKUP") {
+            selectedPaymentMethod = "Pay at shop"
+        } else if (selectedPaymentMethod == "Pay at shop") {
+            selectedPaymentMethod = "Cash on Delivery"
+        }
+    }
     var completedOrder by remember { mutableStateOf<OrderEntity?>(null) }
 
     BackHandler(enabled = isCheckoutStep) {
@@ -230,8 +311,8 @@ fun CartAndCheckoutScreen(
             Button(
                 onClick = {
                     viewModel.clearCart()
-                    appliedPromoCode = ""
-                    promoFeedback = null
+                    viewModel.removeCoupon()
+                    discountInput = ""
                     showClearDialog = false
                 },
                 interactionSource = clearInteraction,
@@ -253,25 +334,28 @@ fun CartAndCheckoutScreen(
 
     ProfileDetailsDialog(
         visible = showEditAddressDialog,
-        title = if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) {
-            "Edit Delivery Details"
+        title = if (requiresDeliveryAddress) {
+            if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) "Edit Delivery Details" else "Add Delivery Details"
         } else {
-            "Add Delivery Details"
+            "Customer Contact Details"
         },
         initialProfile = customerProfile,
         initialName = customerName,
         initialPhone = customerPhone,
         initialWhatsapp = whatsappNumber,
         initialAddress = deliveryAddress,
-        showAddressField = true,
-        requireAddress = true,
+        showAddressField = requiresDeliveryAddress,
+        requireAddress = requiresDeliveryAddress,
         onDismiss = { showEditAddressDialog = false },
         onSave = { name, phone, whatsapp, address ->
             customerName = name
             customerPhone = phone
             whatsappNumber = whatsapp
-            deliveryAddress = address
-            viewModel.updateCustomerProfile(name, phone, whatsapp, address)
+            if (address.isNotBlank() || requiresDeliveryAddress) {
+                deliveryAddress = address
+            }
+            checkoutValidationError = null
+            viewModel.updateCustomerProfile(name, phone, whatsapp, deliveryAddress)
             showEditAddressDialog = false
         }
     )
@@ -280,9 +364,13 @@ fun CartAndCheckoutScreen(
         visible = showPhonePickerSheet,
         currentBrand = selectedPhoneBrand,
         currentModel = selectedPhoneModel,
+        phoneBrands = phoneBrands,
+        phoneModels = phoneModels,
+        onSubmitModelRequest = { brand, model -> viewModel.submitPhoneModelRequest(brand, model) },
         onDismiss = { showPhonePickerSheet = false },
         onPhoneSelected = { brand, model ->
             viewModel.selectUserPhone(brand, model)
+            checkoutValidationError = null
         }
     )
 
@@ -626,7 +714,7 @@ fun CartAndCheckoutScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Discount Code Pill Input + "Apply" button matching Reference Screen 3
+                            // Coupon Code Pill Input + "Apply" button (live Firestore single-doc validation)
                             Surface(
                                 color = SurfaceSubtle,
                                 shape = RoundedCornerShape(24.dp),
@@ -646,7 +734,7 @@ fun CartAndCheckoutScreen(
                                     ) {
                                         if (discountInput.isEmpty()) {
                                             Text(
-                                                text = "Enter Discount Code (ICASE10)",
+                                                text = "Enter coupon code",
                                                 fontSize = spec.sp(12.5f),
                                                 color = Color(0xFF9CA3AF),
                                                 maxLines = 1,
@@ -669,55 +757,62 @@ fun CartAndCheckoutScreen(
                                         )
                                     }
 
-                                    val applyInteraction = remember { MutableInteractionSource() }
-                                    TextButton(
-                                        onClick = {
-                                            val code = discountInput.trim().uppercase()
-                                            when (code) {
-                                                "ICASE10", "SAVE10" -> {
-                                                    appliedPromoCode = code
-                                                    promoFeedback = "10% discount applied ($code)"
-                                                }
-                                                "FIRST50" -> {
-                                                    if (subtotal >= 199.0) {
-                                                        appliedPromoCode = code
-                                                        promoFeedback = "₹50 discount applied ($code)"
-                                                    } else {
-                                                        appliedPromoCode = ""
-                                                        promoFeedback = "FIRST50 requires ₹199 minimum cart"
-                                                    }
-                                                }
-                                                "" -> {
-                                                    appliedPromoCode = ""
-                                                    promoFeedback = null
-                                                }
-                                                else -> {
-                                                    appliedPromoCode = ""
-                                                    promoFeedback = "Try ICASE10 or FIRST50"
-                                                }
+                                    if (appliedCoupon != null) {
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.removeCoupon()
+                                                discountInput = ""
+                                            },
+                                            modifier = Modifier.testTag("cart_remove_discount_button")
+                                        ) {
+                                            Text(
+                                                text = "Remove",
+                                                fontSize = spec.sp(12.5f),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseRed
+                                            )
+                                        }
+                                    } else {
+                                        val applyInteraction = remember { MutableInteractionSource() }
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.applyCouponCode(discountInput, subtotal)
+                                            },
+                                            enabled = !isValidatingCoupon,
+                                            interactionSource = applyInteraction,
+                                            modifier = Modifier
+                                                .smoothPressScale(applyInteraction, pressedScale = 0.94f)
+                                                .testTag("cart_apply_discount_button")
+                                        ) {
+                                            if (isValidatingCoupon) {
+                                                CircularProgressIndicator(
+                                                    color = iCaseOrange,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "Apply",
+                                                    fontSize = spec.sp(14),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = iCaseOrange
+                                                )
                                             }
-                                        },
-                                        interactionSource = applyInteraction,
-                                        modifier = Modifier
-                                            .smoothPressScale(applyInteraction, pressedScale = 0.94f)
-                                            .testTag("cart_apply_discount_button")
-                                    ) {
-                                        Text(
-                                            text = if (appliedPromoCode.isNotBlank() && discountInput == appliedPromoCode) "Applied" else "Apply",
-                                            fontSize = spec.sp(14),
-                                            fontWeight = FontWeight.Bold,
-                                            color = iCaseOrange
-                                        )
+                                        }
                                     }
                                 }
                             }
 
-                            AnimatedVisibility(visible = promoFeedback != null) {
+                            AnimatedVisibility(visible = appliedCoupon != null || couponErrorMessage != null) {
                                 Text(
-                                    text = promoFeedback ?: "",
+                                    text = if (appliedCoupon != null) {
+                                        "${appliedCoupon!!.code} applied (-₹${discountAmount.roundToInt()})"
+                                    } else {
+                                        couponErrorMessage ?: ""
+                                    },
                                     fontSize = spec.sp(11.5f),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (appliedPromoCode.isNotBlank()) iCaseGreen else iCaseOrange,
+                                    color = if (appliedCoupon != null) iCaseGreen else iCaseRed,
                                     modifier = Modifier.padding(start = 8.dp, top = 4.dp)
                                 )
                             }
@@ -750,7 +845,7 @@ fun CartAndCheckoutScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Discount ($appliedPromoCode)",
+                                        text = "Coupon ($appliedPromoCode)",
                                         color = iCaseGreen,
                                         fontSize = spec.sp(13.5f),
                                         fontWeight = FontWeight.Medium
@@ -790,44 +885,24 @@ fun CartAndCheckoutScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Primary Full-Width Orange CTA: "Order on WhatsApp"
-                            val whatsAppInteraction = remember { MutableInteractionSource() }
+                            // Primary Full-Width Orange CTA: "Checkout & Track In-App"
+                            val checkoutBtnInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
-                                    val msg = DeviceCompatibilityHelper.buildWhatsAppCartOrderMessage(
-                                        items = cartItems,
-                                        selectedBrand = selectedPhoneBrand,
-                                        selectedModel = selectedPhoneModel,
-                                        subtotal = subtotal,
-                                        discountAmount = discountAmount,
-                                        deliveryFee = 0.0,
-                                        total = cartOnlyTotal,
-                                        promoCode = appliedPromoCode,
-                                        customerName = customerName,
-                                        deliveryAddress = deliveryAddress
-                                    )
-                                    viewModel.openWhatsAppEnquiry(msg)
+                                    checkoutValidationError = null
+                                    isCheckoutStep = true
                                 },
-                                interactionSource = whatsAppInteraction,
+                                interactionSource = checkoutBtnInteraction,
                                 colors = ButtonDefaults.buttonColors(containerColor = iCaseOrange),
                                 shape = RoundedCornerShape(28.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 54.dp)
-                                    .smoothPressScale(whatsAppInteraction, pressedScale = 0.96f)
-                                    .testTag("order_on_whatsapp_button")
+                                    .smoothPressScale(checkoutBtnInteraction, pressedScale = 0.96f)
+                                    .testTag("proceed_to_checkout_button")
                             ) {
-                                PulsingWhatsAppIcon(
-                                    size = 26.dp,
-                                    iconSize = 15.dp,
-                                    badgeBg = Color(0xFF25D366),
-                                    ringColor = Color.White,
-                                    icon = Icons.Default.Chat,
-                                    contentDescription = null
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Order on WhatsApp",
+                                    text = "Checkout & Track In-App",
                                     fontSize = spec.sp(16),
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -835,29 +910,54 @@ fun CartAndCheckoutScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            // Secondary link preserving the full in-app Checkout & Track flow
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                val checkoutLinkInteraction = remember { MutableInteractionSource() }
-                                TextButton(
-                                    onClick = { isCheckoutStep = true },
-                                    interactionSource = checkoutLinkInteraction,
-                                    modifier = Modifier
-                                        .heightIn(min = 40.dp)
-                                        .smoothPressScale(checkoutLinkInteraction, pressedScale = 0.95f)
-                                        .testTag("proceed_to_checkout_button")
-                                ) {
-                                    Text(
-                                        text = "Checkout & Track In-App →",
-                                        fontSize = spec.sp(13),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseNavy
+                            // Secondary Outlined CTA: "Order on WhatsApp instead"
+                            val whatsAppInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    val msg = StoreLogicHelper.buildWhatsAppCheckoutMessage(
+                                        items = cartItems,
+                                        phoneModel = selectedPhone.displayName,
+                                        installOption = selectedInstallOption,
+                                        installDay = if (needsInstallSlot) selectedInstallDay else "",
+                                        installSlot = if (needsInstallSlot) selectedInstallSlot else "",
+                                        subtotal = subtotal,
+                                        installCharge = installCharge,
+                                        deliveryFee = 0.0,
+                                        discountAmount = discountAmount,
+                                        total = cartOnlyTotal,
+                                        couponCode = appliedPromoCode,
+                                        customerName = customerName,
+                                        address = deliveryAddress
                                     )
-                                }
+                                    viewModel.openWhatsAppEnquiry(msg)
+                                },
+                                interactionSource = whatsAppInteraction,
+                                border = BorderStroke(1.2.dp, Color(0xFF25D366)),
+                                shape = RoundedCornerShape(28.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .smoothPressScale(whatsAppInteraction, pressedScale = 0.96f)
+                                    .testTag("order_on_whatsapp_button")
+                            ) {
+                                PulsingWhatsAppIcon(
+                                    size = 22.dp,
+                                    iconSize = 13.dp,
+                                    badgeBg = Color(0xFF25D366),
+                                    ringColor = Color(0xFF25D366),
+                                    icon = Icons.Default.Chat,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Order on WhatsApp instead",
+                                    fontSize = spec.sp(14),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseCharcoal,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -1041,7 +1141,7 @@ fun CartAndCheckoutScreen(
 
                 item { Spacer(modifier = Modifier.height(14.dp)) }
 
-                // Card 1: Delivery Address
+                // (a) Phone Model (Required)
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
@@ -1050,98 +1150,229 @@ fun CartAndCheckoutScreen(
                                 .padding(horizontal = spec.horizontalPadding),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, BorderLight),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selectedPhone.isSelected) iCaseGreen.copy(alpha = 0.45f) else iCaseRed.copy(alpha = 0.5f)
+                            ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
-                            Column(modifier = Modifier.padding(spec.cardPadding)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .smoothPressClickable(pressedScale = 0.985f) { showPhonePickerSheet = true }
+                                    .padding(spec.cardPadding)
+                                    .testTag("checkout_phone_model_card"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.LocationOn,
-                                            contentDescription = null,
-                                            tint = iCaseOrange,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.PhoneAndroid,
+                                        contentDescription = null,
+                                        tint = if (selectedPhone.isSelected) iCaseGreen else iCaseRed,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
                                         Text(
-                                            text = "Delivery Address",
+                                            text = "1. Phone Model (Required)",
+                                            fontSize = spec.sp(12),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF6B7280)
+                                        )
+                                        Text(
+                                            text = if (selectedPhone.isSelected) selectedPhone.displayName else "Tap to select your phone",
                                             fontSize = spec.sp(15),
                                             fontWeight = FontWeight.Bold,
-                                            color = iCaseCharcoal
+                                            color = if (selectedPhone.isSelected) iCaseCharcoal else iCaseRed
                                         )
                                     }
-
-                                    Text(
-                                        text = if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) "Edit" else "+ Add",
-                                        fontSize = spec.sp(13),
-                                        fontWeight = FontWeight.Bold,
-                                        color = iCaseOrange,
-                                        modifier = Modifier
-                                            .clickable { showEditAddressDialog = true }
-                                            .padding(6.dp)
-                                    )
                                 }
+                                Text(
+                                    text = if (selectedPhone.isSelected) "Change" else "Select",
+                                    fontSize = spec.sp(13),
+                                    fontWeight = FontWeight.Bold,
+                                    color = iCaseOrange
+                                )
+                            }
+                        }
+                    }
+                }
 
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                if (customerName.isNotBlank() && deliveryAddress.isNotBlank()) {
+                // (b) Conditional Installation Options (only when cart contains screen guard / camera lens)
+                if (needsInstallation) {
+                    item { Spacer(modifier = Modifier.height(14.dp)) }
+                    item {
+                        ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spec.horizontalPadding),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, BorderLight),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(spec.cardPadding)) {
                                     Text(
-                                        text = customerName,
-                                        fontSize = spec.sp(14),
+                                        text = "2. Installation Option",
+                                        fontSize = spec.sp(15),
                                         fontWeight = FontWeight.Bold,
                                         color = iCaseCharcoal
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = deliveryAddress,
-                                        fontSize = spec.sp(13),
-                                        color = Color(0xFF6B7280),
-                                        lineHeight = spec.sp(18)
-                                    )
-                                    if (customerPhone.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = customerPhone,
-                                            fontSize = spec.sp(12.5f),
-                                            color = Color.Gray
-                                        )
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(SurfaceSubtle)
-                                            .clickable { showEditAddressDialog = true }
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    availableInstallOptions.forEach { option ->
+                                        val active = selectedInstallOption == option
+                                        val fee = StoreLogicHelper.calculateInstallationFee(option, extendedSettings)
+                                        val subtitle = when (option) {
+                                            "Shop Installation" -> "Dust-free install at iCASE Edappal"
+                                            "Home Installation" -> "Technician visits your home"
+                                            else -> "Sealed kit delivered or picked up"
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 3.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (active) iCaseOrangeLight else Color.Transparent)
+                                                .smoothPressClickable(pressedScale = 0.985f) {
+                                                    selectedInstallOption = option
+                                                    checkoutValidationError = null
+                                                    if (option == "Shop Installation") {
+                                                        selectedDeliveryType = "SHOP_PICKUP"
+                                                    } else if (selectedDeliveryType == "SHOP_PICKUP" && option == "Home Installation") {
+                                                        selectedDeliveryType = "STANDARD"
+                                                    }
+                                                }
+                                                .padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = active,
+                                                onClick = {
+                                                    selectedInstallOption = option
+                                                    checkoutValidationError = null
+                                                    if (option == "Shop Installation") {
+                                                        selectedDeliveryType = "SHOP_PICKUP"
+                                                    } else if (selectedDeliveryType == "SHOP_PICKUP" && option == "Home Installation") {
+                                                        selectedDeliveryType = "STANDARD"
+                                                    }
+                                                },
+                                                colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = option,
+                                                    fontSize = spec.sp(14),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = iCaseCharcoal
+                                                )
+                                                Text(
+                                                    text = subtitle,
+                                                    fontSize = spec.sp(11.5f),
+                                                    color = Color(0xFF6B7280)
+                                                )
+                                            }
                                             Text(
-                                                text = "No address entered yet",
+                                                text = if (fee <= 0.0) "Free" else "₹${fee.roundToInt()}",
                                                 fontSize = spec.sp(13),
                                                 fontWeight = FontWeight.Bold,
-                                                color = iCaseCharcoal
-                                            )
-                                            Text(
-                                                text = "Tap here to enter delivery address",
-                                                fontSize = spec.sp(12),
-                                                color = Color.Gray
+                                                color = if (fee <= 0.0) iCaseGreen else iCaseCharcoal
                                             )
                                         }
+                                    }
+
+                                    if (needsInstallSlot) {
+                                        Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = "Add →",
-                                            fontSize = spec.sp(13),
+                                            text = "Preferred Day",
+                                            fontSize = spec.sp(12.5f),
                                             fontWeight = FontWeight.Bold,
-                                            color = iCaseOrange
+                                            color = iCaseNavy
                                         )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            dayOptions.forEach { day ->
+                                                val chosen = selectedInstallDay == day
+                                                Surface(
+                                                    color = if (chosen) iCaseNavy else SurfaceSubtle,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    border = BorderStroke(1.dp, if (chosen) iCaseNavy else BorderLight),
+                                                    modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                                        selectedInstallDay = day
+                                                        checkoutValidationError = null
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = day,
+                                                        fontSize = spec.sp(12),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (chosen) Color.White else iCaseCharcoal,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = "Time Slot",
+                                            fontSize = spec.sp(12.5f),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseNavy
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            slotOptions.forEach { slot ->
+                                                val chosen = selectedInstallSlot == slot
+                                                Surface(
+                                                    color = if (chosen) iCaseOrange else SurfaceSubtle,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    border = BorderStroke(1.dp, if (chosen) iCaseOrange else BorderLight),
+                                                    modifier = Modifier.smoothPressClickable(pressedScale = 0.96f) {
+                                                        selectedInstallSlot = slot
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = slot,
+                                                        fontSize = spec.sp(12),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (chosen) Color.White else iCaseCharcoal,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (isHomeInstall && !homeVisitAllowedForDay) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "Daily home visit limit (${extendedSettings.dailyHomeVisitLimit}) reached for $selectedInstallDay. Pick another day or Shop Installation.",
+                                                fontSize = spec.sp(11.5f),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = iCaseRed
+                                            )
+                                        }
+                                        if (isHomeInstall && deliveryAddress.isNotBlank() && !homeAreaAllowed) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = "Home installation available only in: ${extendedSettings.allowedPincodes.joinToString(", ")}",
+                                                fontSize = spec.sp(11.5f),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = iCaseRed
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1151,7 +1382,7 @@ fun CartAndCheckoutScreen(
 
                 item { Spacer(modifier = Modifier.height(14.dp)) }
 
-                // Card 2: Delivery Option
+                // (c) Delivery Method
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
@@ -1165,13 +1396,13 @@ fun CartAndCheckoutScreen(
                         ) {
                             Column(modifier = Modifier.padding(spec.cardPadding)) {
                                 Text(
-                                    text = "Delivery Option",
+                                    text = if (needsInstallation) "3. Delivery Method" else "2. Delivery Method",
                                     fontSize = spec.sp(15),
                                     fontWeight = FontWeight.Bold,
                                     color = iCaseCharcoal
                                 )
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 val stdDeliveryBg by animateColorAsState(
                                     targetValue = if (selectedDeliveryType == "STANDARD") iCaseOrangeLight else Color.Transparent,
@@ -1202,7 +1433,7 @@ fun CartAndCheckoutScreen(
                                             color = iCaseCharcoal
                                         )
                                         Text(
-                                            text = if (isFreeStandardQualified) "1-2 Days • Free Shipping Unlocked" else "(1-2 Days)",
+                                            text = if (isFreeStandardQualified) "1-2 Days • Free Shipping Unlocked" else "1-2 Days Local Delivery",
                                             fontSize = spec.sp(12),
                                             color = if (isFreeStandardQualified) iCaseGreen else Color.Gray
                                         )
@@ -1211,19 +1442,12 @@ fun CartAndCheckoutScreen(
                                         text = if (isFreeStandardQualified) "FREE" else "₹${"%.0f".format(standardDeliveryFee)}",
                                         fontSize = spec.sp(13),
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isFreeStandardQualified) iCaseGreen else iCaseCharcoal,
-                                        modifier = Modifier.padding(end = 6.dp)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.TwoWheeler,
-                                        contentDescription = null,
-                                        tint = iCaseOrange,
-                                        modifier = Modifier.size(24.dp)
+                                        color = if (isFreeStandardQualified) iCaseGreen else iCaseCharcoal
                                     )
                                 }
 
                                 if (canChooseOneHour) {
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     val expressDeliveryBg by animateColorAsState(
                                         targetValue = if (selectedDeliveryType == "ONE_HOUR") iCaseOrangeLight else Color.Transparent,
                                         animationSpec = tween(200),
@@ -1266,6 +1490,51 @@ fun CartAndCheckoutScreen(
                                         )
                                     }
                                 }
+
+                                if (!isHomeInstall) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val shopPickupBg by animateColorAsState(
+                                        targetValue = if (selectedDeliveryType == "SHOP_PICKUP") iCaseOrangeLight else Color.Transparent,
+                                        animationSpec = tween(200),
+                                        label = "shopPickupBg"
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(shopPickupBg)
+                                            .smoothPressClickable(pressedScale = 0.985f) { selectedDeliveryType = "SHOP_PICKUP" }
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = selectedDeliveryType == "SHOP_PICKUP",
+                                            onClick = { selectedDeliveryType = "SHOP_PICKUP" },
+                                            colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Pickup from iCASE Shop",
+                                                fontSize = spec.sp(14),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseCharcoal
+                                            )
+                                            Text(
+                                                text = "Collect & pay at iCASE Edappal counter",
+                                                fontSize = spec.sp(12),
+                                                color = Color.Gray
+                                            )
+                                        }
+                                        Text(
+                                            text = "₹0",
+                                            fontSize = spec.sp(13),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseGreen
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1273,7 +1542,131 @@ fun CartAndCheckoutScreen(
 
                 item { Spacer(modifier = Modifier.height(14.dp)) }
 
-                // Card 3: Payment Method
+                // (d) Delivery Address / Shop Pickup Contact Card
+                item {
+                    ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spec.horizontalPadding),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, BorderLight),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(spec.cardPadding)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LocationOn,
+                                            contentDescription = null,
+                                            tint = iCaseOrange,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (requiresDeliveryAddress) "Delivery Address" else "Shop Pickup Contact",
+                                            fontSize = spec.sp(15),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseCharcoal
+                                        )
+                                    }
+
+                                    Text(
+                                        text = if (customerName.isNotBlank() && customerPhone.filter { it.isDigit() }.length >= 10) "Edit" else "+ Add",
+                                        fontSize = spec.sp(13),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseOrange,
+                                        modifier = Modifier
+                                            .clickable { showEditAddressDialog = true }
+                                            .padding(6.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val hasRequiredContact = customerName.isNotBlank() &&
+                                    customerPhone.filter { it.isDigit() }.length >= 10 &&
+                                    (!requiresDeliveryAddress || deliveryAddress.isNotBlank())
+
+                                if (hasRequiredContact) {
+                                    Text(
+                                        text = customerName,
+                                        fontSize = spec.sp(14),
+                                        fontWeight = FontWeight.Bold,
+                                        color = iCaseCharcoal
+                                    )
+                                    if (customerPhone.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = customerPhone,
+                                            fontSize = spec.sp(12.5f),
+                                            color = Color.Gray
+                                        )
+                                    }
+                                    if (requiresDeliveryAddress && deliveryAddress.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = deliveryAddress,
+                                            fontSize = spec.sp(13),
+                                            color = Color(0xFF6B7280),
+                                            lineHeight = spec.sp(18)
+                                        )
+                                    } else if (!requiresDeliveryAddress) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = "Pickup at: ${extendedSettings.address}",
+                                            fontSize = spec.sp(12.5f),
+                                            color = iCaseGreen,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(SurfaceSubtle)
+                                            .clickable { showEditAddressDialog = true }
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (requiresDeliveryAddress) "No delivery address entered yet" else "Add your name & mobile number",
+                                                fontSize = spec.sp(13),
+                                                fontWeight = FontWeight.Bold,
+                                                color = iCaseCharcoal
+                                            )
+                                            Text(
+                                                text = if (requiresDeliveryAddress) "Tap to add name, 10-digit phone & address" else "Required for shop counter pickup confirmation",
+                                                fontSize = spec.sp(12),
+                                                color = Color.Gray
+                                            )
+                                        }
+                                        Text(
+                                            text = "Add →",
+                                            fontSize = spec.sp(13),
+                                            fontWeight = FontWeight.Bold,
+                                            color = iCaseOrange
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item { Spacer(modifier = Modifier.height(14.dp)) }
+
+                // (e) Payment Method: Cash on Delivery / Pay at shop
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
@@ -1295,114 +1688,46 @@ fun CartAndCheckoutScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
 
-                                val upiBg by animateColorAsState(
-                                    targetValue = if (selectedPaymentMethod == "UPI") iCaseOrangeLight else Color.Transparent,
-                                    animationSpec = tween(200),
-                                    label = "upiBg"
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(upiBg)
-                                        .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "UPI" }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = selectedPaymentMethod == "UPI",
-                                        onClick = { selectedPaymentMethod = "UPI" },
-                                        colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
+                                listOf(
+                                    "Cash on Delivery" to Icons.Default.Payments,
+                                    "Pay at shop" to Icons.Default.CreditCard
+                                ).forEach { (method, icon) ->
+                                    val selected = selectedPaymentMethod == method
+                                    val bg by animateColorAsState(
+                                        targetValue = if (selected) iCaseOrangeLight else Color.Transparent,
+                                        animationSpec = tween(200),
+                                        label = "pay_$method"
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "UPI (Google Pay, PhonePe)",
-                                        fontSize = spec.sp(14),
-                                        fontWeight = FontWeight.Medium,
-                                        color = iCaseCharcoal,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFFE2E8F0))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(bg)
+                                            .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = method }
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("UPI", fontSize = spec.sp(11), fontWeight = FontWeight.Black, color = iCaseCharcoal)
+                                        RadioButton(
+                                            selected = selected,
+                                            onClick = { selectedPaymentMethod = method },
+                                            colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = method,
+                                            fontSize = spec.sp(14),
+                                            fontWeight = FontWeight.Medium,
+                                            color = iCaseCharcoal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = if (method == "Cash on Delivery") iCaseGreen else iCaseBlue,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
-                                }
-
-                                val codBg by animateColorAsState(
-                                    targetValue = if (selectedPaymentMethod == "COD") iCaseOrangeLight else Color.Transparent,
-                                    animationSpec = tween(200),
-                                    label = "codBg"
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(codBg)
-                                        .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "COD" }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = selectedPaymentMethod == "COD",
-                                        onClick = { selectedPaymentMethod = "COD" },
-                                        colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Cash on Delivery",
-                                        fontSize = spec.sp(14),
-                                        fontWeight = FontWeight.Medium,
-                                        color = iCaseCharcoal,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.Payments,
-                                        contentDescription = null,
-                                        tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-
-                                val cardBg by animateColorAsState(
-                                    targetValue = if (selectedPaymentMethod == "CARD") iCaseOrangeLight else Color.Transparent,
-                                    animationSpec = tween(200),
-                                    label = "cardBg"
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cardBg)
-                                        .smoothPressClickable(pressedScale = 0.985f) { selectedPaymentMethod = "CARD" }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = selectedPaymentMethod == "CARD",
-                                        onClick = { selectedPaymentMethod = "CARD" },
-                                        colors = RadioButtonDefaults.colors(selectedColor = iCaseOrange)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Card Payment",
-                                        fontSize = spec.sp(14),
-                                        fontWeight = FontWeight.Medium,
-                                        color = iCaseCharcoal,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.CreditCard,
-                                        contentDescription = null,
-                                        tint = iCaseBlue,
-                                        modifier = Modifier.size(24.dp)
-                                    )
                                 }
                             }
                         }
@@ -1411,7 +1736,7 @@ fun CartAndCheckoutScreen(
 
                 item { Spacer(modifier = Modifier.height(14.dp)) }
 
-                // Card 4: Checkout Summary
+                // (f) Order Summary
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
                         Card(
@@ -1439,6 +1764,15 @@ fun CartAndCheckoutScreen(
                                         color = iCaseOrange
                                     )
                                 }
+                                if (needsInstallation && selectedInstallOption.isNotBlank()) {
+                                    val slotInfo = if (needsInstallSlot) " ($selectedInstallDay, $selectedInstallSlot)" else ""
+                                    Text(
+                                        text = "Installation: $selectedInstallOption$slotInfo",
+                                        fontSize = spec.sp(12),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = iCaseBlue
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = cartItems.joinToString(", ") {
@@ -1458,13 +1792,28 @@ fun CartAndCheckoutScreen(
                                     Text("Items Subtotal", fontSize = spec.sp(13), color = Color.Gray)
                                     Text("₹${"%,.0f".format(subtotal)}", fontSize = spec.sp(13), fontWeight = FontWeight.Bold, color = iCaseCharcoal)
                                 }
+                                if (needsInstallation) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Installation Charge", fontSize = spec.sp(13), color = Color.Gray)
+                                        Text(
+                                            text = if (installCharge <= 0.0) "FREE" else "₹${installCharge.roundToInt()}",
+                                            fontSize = spec.sp(13),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (installCharge <= 0.0) iCaseGreen else iCaseCharcoal
+                                        )
+                                    }
+                                }
                                 if (discountAmount > 0.0) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Promo ($appliedPromoCode)", fontSize = spec.sp(13), color = iCaseGreen)
+                                        Text("Coupon ($appliedPromoCode)", fontSize = spec.sp(13), color = iCaseGreen)
                                         Text("-₹${"%,.0f".format(discountAmount)}", fontSize = spec.sp(13), fontWeight = FontWeight.Bold, color = iCaseGreen)
                                     }
                                 }
@@ -1488,11 +1837,7 @@ fun CartAndCheckoutScreen(
                                 ) {
                                     Text("Payment Method", fontSize = spec.sp(13), color = Color.Gray)
                                     Text(
-                                        text = when (selectedPaymentMethod) {
-                                            "UPI" -> "UPI"
-                                            "CARD" -> "Card Payment"
-                                            else -> "Cash on Delivery"
-                                        },
+                                        text = selectedPaymentMethod,
                                         fontSize = spec.sp(13),
                                         fontWeight = FontWeight.SemiBold,
                                         color = iCaseCharcoal
@@ -1516,15 +1861,35 @@ fun CartAndCheckoutScreen(
 
                 item {
                     ResponsiveCenteredBox(maxWidth = spec.formMaxWidth) {
-                        val missingDeliveryDetails =
-                            customerName.isBlank() || customerPhone.filter { it.isDigit() }.length < 10 || deliveryAddress.isBlank()
+                        val missingDetails =
+                            customerName.isBlank() ||
+                                customerPhone.filter { it.isDigit() }.length < 10 ||
+                                (requiresDeliveryAddress && deliveryAddress.isBlank())
+
                         Column(
                             modifier = Modifier
                                 .padding(horizontal = spec.horizontalPadding)
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (missingDeliveryDetails) {
+                            if (checkoutValidationError != null) {
+                                Surface(
+                                    color = Color(0xFFFEE2E2),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, iCaseRed.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = checkoutValidationError!!,
+                                        fontSize = spec.sp(12.5f),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = iCaseRed,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                            }
+
+                            if (missingDetails) {
                                 Surface(
                                     color = Color(0xFFFFFBEB),
                                     shape = RoundedCornerShape(12.dp),
@@ -1549,7 +1914,11 @@ fun CartAndCheckoutScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Add your name, 10-digit phone & address to place this order.",
+                                            text = if (requiresDeliveryAddress) {
+                                                "Add your name, 10-digit phone & address to place this order."
+                                            } else {
+                                                "Add your name & 10-digit phone for shop pickup."
+                                            },
                                             fontSize = spec.sp(12),
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color(0xFF92400E),
@@ -1564,35 +1933,63 @@ fun CartAndCheckoutScreen(
                                     }
                                 }
                             }
+
                             val placeOrderInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
                                     if (isPlacingOrder) return@Button
+                                    if (!isStoreOnline) {
+                                        checkoutValidationError = "Store is currently closed for orders."
+                                        return@Button
+                                    }
+                                    if (!selectedPhone.isSelected) {
+                                        checkoutValidationError = "Please select your phone model before placing the order."
+                                        showPhonePickerSheet = true
+                                        return@Button
+                                    }
+                                    if (isHomeInstall && !homeVisitAllowedForDay) {
+                                        checkoutValidationError = "Daily limit for home visits reached on $selectedInstallDay. Pick another day or Shop Installation."
+                                        return@Button
+                                    }
                                     val phoneDigits = customerPhone.filter { it.isDigit() }
-                                    if (
-                                        customerName.isBlank() ||
-                                        phoneDigits.length < 10 ||
-                                        deliveryAddress.isBlank()
-                                    ) {
+                                    if (customerName.isBlank() || phoneDigits.length < 10 || (requiresDeliveryAddress && deliveryAddress.isBlank())) {
                                         showEditAddressDialog = true
                                         return@Button
                                     }
+                                    if (isHomeInstall && !homeAreaAllowed) {
+                                        checkoutValidationError = "Home installation is only available in: ${extendedSettings.allowedPincodes.joinToString(", ")}"
+                                        return@Button
+                                    }
 
+                                    checkoutValidationError = null
+                                    val finalAddress = if (requiresDeliveryAddress) {
+                                        deliveryAddress.trim()
+                                    } else {
+                                        "Shop Pickup (${extendedSettings.address})"
+                                    }
                                     viewModel.updateCustomerProfile(
                                         customerName.trim(),
                                         customerPhone.trim(),
                                         whatsappNumber.trim(),
                                         deliveryAddress.trim()
                                     )
-
                                     viewModel.placeOrder(
                                         customerName = customerName.trim(),
                                         customerPhone = customerPhone.trim(),
                                         whatsappNumber = whatsappNumber.trim(),
-                                        deliveryAddress = deliveryAddress.trim(),
+                                        deliveryAddress = finalAddress,
                                         deliveryType = selectedDeliveryType,
                                         deliveryFee = deliveryFee,
+                                        phoneModel = selectedPhone.displayName,
+                                        installationOption = selectedInstallOption,
+                                        installCharge = installCharge,
+                                        installDay = if (needsInstallSlot) selectedInstallDay else "",
+                                        installTimeSlot = if (needsInstallSlot) selectedInstallSlot else "",
+                                        couponCode = appliedPromoCode,
+                                        discountAmount = discountAmount,
+                                        paymentMethod = selectedPaymentMethod,
                                         onSuccess = { order ->
+                                            discountInput = ""
                                             completedOrder = order
                                         }
                                     )
@@ -1624,7 +2021,7 @@ fun CartAndCheckoutScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = if (isStoreOnline) "Place Order • ₹${"%,.0f".format(checkoutTotal)} →" else "Store Currently Paused",
+                                        text = if (isStoreOnline) "Place Order • ₹${"%,.0f".format(checkoutTotal)} →" else "Store Currently Closed",
                                         fontSize = spec.sp(16),
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
@@ -1978,18 +2375,48 @@ fun OrderSuccessDialog(
                         Text("Delivery Type:", fontSize = spec.sp(12), color = Color.Gray)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (displayOrder.deliveryType == "ONE_HOUR") "⚡ 1-Hour Express" else "Home Delivery",
+                            text = when (displayOrder.deliveryType) {
+                                "ONE_HOUR" -> "⚡ 1-Hour Express"
+                                "SHOP_PICKUP" -> "Pickup from Shop"
+                                else -> "Home Delivery"
+                            },
                             fontSize = spec.sp(12),
                             fontWeight = FontWeight.Bold,
                             color = if (displayOrder.deliveryType == "ONE_HOUR") iCaseOrange else iCaseBlue
                         )
+                    }
+                    if (displayOrder.phoneModel.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Phone Model:", fontSize = spec.sp(12), color = Color.Gray)
+                            Text(displayOrder.phoneModel, fontSize = spec.sp(12), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (displayOrder.installationOption.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Installation:", fontSize = spec.sp(12), color = Color.Gray)
+                            Text(
+                                text = listOf(displayOrder.installationOption, displayOrder.installDay, displayOrder.installTimeSlot)
+                                    .filter { it.isNotBlank() }.joinToString(" • "),
+                                fontSize = spec.sp(11.5f),
+                                fontWeight = FontWeight.SemiBold,
+                                color = iCaseBlue
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Total Paid:", fontSize = spec.sp(12), color = Color.Gray)
+                        Text("Total Payable:", fontSize = spec.sp(12), color = Color.Gray)
                         Text("₹${"%,.0f".format(displayOrder.totalAmount)}", fontSize = spec.sp(12), fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(4.dp))

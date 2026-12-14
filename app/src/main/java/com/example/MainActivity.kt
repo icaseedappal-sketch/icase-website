@@ -1,3 +1,4 @@
+// iCASE main application entry point
 package com.example
 
 import android.os.Bundle
